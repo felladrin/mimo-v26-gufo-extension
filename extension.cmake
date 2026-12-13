@@ -77,14 +77,18 @@ if(ENGINE_ENABLE_HIP)
     "${CMAKE_CURRENT_BINARY_DIR}/ggml" EXCLUDE_FROM_ALL)
 endif()
 
-# Device side: the engine (ggml graphs, expert store), the serving runner and
-# the provider registration.
+# Device side: the engine (ggml graphs, expert store), the vision encoder
+# (ggml, on the engine's backend), the serving runner and the provider
+# registration.
 gufo_extension_target(
   NAME gufo_mimo_v26_text
   SOURCES
     src/engine.cpp
     src/provider.cpp
     src/runner.cpp
+    src/vision.cpp
+    src/vision_encoder.cpp
+    src/vision_prompt.cpp
   LINK_LIBRARIES
     gufo_mimo_v26
     gufo_ext_runtime
