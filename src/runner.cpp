@@ -172,6 +172,8 @@ public:
   engine::Session* session;
   std::size_t position{0};
   std::vector<float> logits;
+  // MTP decode: a token already emitted but not evaluated yet, and the draft that follows it.
+  std::optional<std::int32_t> mtp_pending, mtp_draft;
   bool restoring{false};
   std::atomic<bool> failed{false};
   std::atomic<std::size_t> pending{0};
@@ -269,6 +271,8 @@ public:
     state.expected = std::move(ordered);
     state.coverage.assign(descriptors_.size(), {});
     state.logits.assign(vocab_, 0.0f);
+    state.mtp_pending.reset();
+    state.mtp_draft.reset();
     state.restoring = true;
   }
   cache::Completion CapturePrivate(const cache::Slot& slot, cache::ComponentId id,
@@ -405,6 +409,8 @@ public:
       state.BeforeRelease();
       state.position = 0;
       state.logits.clear();
+      state.mtp_pending.reset();
+      state.mtp_draft.reset();
       state.failed = false;
       state.restoring = false;
       state.expected.clear();
@@ -716,6 +722,8 @@ public:
     auto& slot = RequireState(state).slot();
     if (offset != slot.position)
       throw std::logic_error("MiMo prefill offset does not match its state");
+    slot.mtp_pending.reset();
+    slot.mtp_draft.reset();
     if (offset >= prompt.size())
       throw std::logic_error("MiMo prefill has no remaining input");
     const std::size_t consumed = std::min<std::size_t>(
@@ -753,6 +761,16 @@ public:
       }
     }
     Evaluate(slot, tokens, rows);
+    if (engine::HasMtp()) {
+      // the NextN layer's rows for the chunk's last positions (its window), then the last hidden row
+      const std::lock_guard lock(engine_mutex_);
+      const int n = static_cast<int>(tokens.size()), m = std::min(n, 128);
+      std::vector<int> cols;
+      for (int i = 0; i < m; ++i) cols.push_back(n - m + i - 1);
+      (void)engine::MtpDraft(slot.session, static_cast<int>(offset) + n - m,
+                             std::span<const std::int32_t>(tokens.data() + n - m, m), cols);
+      engine::SaveHidden(slot.session, n - 1);
+    }
     for (const std::size_t i : finished)
       mimo.ReleaseEmbedding(i);
     return {.consumed_tokens = consumed, .decode_ready = slot.position == prompt.size()};
@@ -775,7 +793,117 @@ public:
     if (slot.position >= context_)
       throw std::invalid_argument("MiMo decode exceeds the context");
     const std::int32_t t = Token(token);
+    if (slot.mtp_pending && *slot.mtp_pending != t)
+      throw std::logic_error("MiMo advance differs from the emitted token");
     Evaluate(slot, {&t, 1});
+    if (engine::HasMtp()) {
+      const std::lock_guard lock(engine_mutex_);
+      (void)engine::MtpDraft(slot.session, static_cast<int>(slot.position) - 1, {&t, 1}, std::vector<int>{-1});
+      engine::SaveHidden(slot.session, 0);
+    }
+  }
+  // MTP decode: verify [pending, draft] in one pass. The sample after `pending` is emitted; when it equals the
+  // draft, the sample after the draft is emitted too. The last emitted token is evaluated by the next step
+  // (it is `pending`), as Gufo's DSpark runner leaves its bonus token.
+  ext::TextDecodeStep DecodeStep(ext::TextRunnerState& state, std::size_t max_tokens,
+                                 sampling::SamplerState& sampler) const override {
+    if (!engine::HasMtp())
+      return ext::TextModelRunner::DecodeStep(state, max_tokens, sampler);
+    ext::TextDecodeStep step;
+    if (max_tokens == 0)
+      return step;
+    auto& slot = RequireState(state).slot();
+    const std::size_t vocab = tokenizer_->VocabSize();
+    const auto emit = [&](std::int32_t token, const float* logits) {
+      auto lp = sampling::CollectLogprobs({logits, vocab}, static_cast<ext::TextRunnerToken>(token),
+                                          sampler.config().logprobs);
+      if (state.stop_at_eos() && IsStop(token)) {
+        step.stop = true;
+        step.terminal_logprobs = std::move(lp);
+        return true;
+      }
+      step.selections.push_back({.stop = false,
+                                 .token = static_cast<ext::TextRunnerToken>(token),
+                                 .piece = tokenizer_->Piece(token),
+                                 .logprobs = std::move(lp)});
+      return step.selections.size() >= max_tokens;
+    };
+    const auto sample = [&](const float* logits) {
+      return static_cast<std::int32_t>(sampler.Sample(std::span<const float>(logits, vocab)));
+    };
+    if (!slot.mtp_pending) {
+      if (slot.position >= context_)
+        return {.stop = true};
+      if (slot.logits.empty())
+        throw std::logic_error("MiMo selection without logits");
+      const std::int32_t t = sample(slot.logits.data());
+      const bool done = emit(t, slot.logits.data());
+      if (step.stop)
+        return step;
+      slot.mtp_pending = t;
+      slot.mtp_draft.reset();
+      if (done)
+        return step;
+    }
+    const std::lock_guard lock(engine_mutex_);
+    const int P = static_cast<int>(slot.position);
+    const std::int32_t q = *slot.mtp_pending;
+    if (slot.position + 2 > context_) {
+      // no room to verify a draft: evaluate the pending token alone
+      slot.BeforeWrite(slot.position, slot.position + 1);
+      slot.logits = engine::Forward(slot.session, {&q, 1}, P);
+      slot.position += 1;
+      slot.mtp_pending.reset();
+      slot.mtp_draft.reset();
+      engine::SaveHidden(slot.session, 0);
+      return step;
+    }
+    if (!slot.mtp_draft)
+      slot.mtp_draft = engine::MtpDraft(slot.session, P, {&q, 1}, std::vector<int>{-1});
+    const std::int32_t d = *slot.mtp_draft;
+    const std::int32_t pair[2] = {q, d};
+    slot.BeforeWrite(slot.position, slot.position + 2);
+    std::vector<float> v;
+    try {
+      v = engine::Forward(slot.session, pair, P, {}, 2);
+    } catch (...) {
+      slot.logits.clear();
+      slot.failed = true;
+      throw;
+    }
+    ++step.draft_rounds;
+    ++step.draft_tokens;
+    slot.mtp_draft.reset();
+    const float* l1 = v.data();
+    const float* l2 = v.data() + vocab;
+    const std::int32_t t = sample(l1);
+    if (t == d) {
+      ++step.draft_accepted_tokens;
+      slot.position += 2;
+      slot.mtp_pending.reset();
+      slot.logits.assign(l2, l2 + vocab);
+      engine::SaveHidden(slot.session, 1);
+      if (emit(t, l1) || step.stop)
+        return step;
+      const std::int32_t b = sample(l2);
+      emit(b, l2);
+      if (step.stop)
+        return step;
+      slot.mtp_pending = b;
+      const std::int32_t rows2[2] = {d, b};
+      slot.mtp_draft = engine::MtpDraft(slot.session, P + 1, rows2, std::vector<int>{0, 1});
+      return step;
+    }
+    slot.position += 1;
+    slot.mtp_pending.reset();
+    slot.logits.assign(l1, l1 + vocab);
+    engine::SaveHidden(slot.session, 0);
+    emit(t, l1);
+    if (step.stop)
+      return step;
+    slot.mtp_pending = t;
+    slot.mtp_draft = engine::MtpDraft(slot.session, P + 1, {&t, 1}, std::vector<int>{0});
+    return step;
   }
   std::size_t CheckpointPosition(const ext::TextRunnerState& state) const override {
     return RequireState(state).slot().position;

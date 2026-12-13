@@ -194,6 +194,8 @@ struct Layer {
 };
 
 static ggml_tensor* g_tok_embd;
+static bool g_mtp = false;  // the NextN layer is loaded (layer index n_layer)
+static ggml_tensor *g_mtp_eh, *g_mtp_enorm, *g_mtp_hnorm, *g_mtp_head_norm;
 static ggml_tensor* g_out_norm;
 static ggml_tensor* g_output;
 static std::vector<Layer> g_layers;
@@ -247,6 +249,31 @@ static void load_weights() {
       L.ffn_up = wt(p + "ffn_up.weight");
       L.ffn_down = wt(p + "ffn_down.weight");
     }
+  }
+  if (g_mtp) {
+    // the first NextN layer drafts one token (llama.cpp's graph_mtp): it is appended as layer n_layer
+    const int l = h.n_layer;
+    g_cfg.n_head_kv.push_back(h.mtp_head_kv);
+    g_cfg.swa.push_back(h.mtp_swa);
+    g_cfg.moe.push_back(false);
+    g_layers.resize(l + 1);
+    Layer& L = g_layers[l];
+    const std::string p = "blk." + std::to_string(l) + ".";
+    L.attn_norm = wt(p + "attn_norm.weight");
+    L.wqkv = wt(p + "attn_qkv.weight");
+    L.wo = wt(p + "attn_output.weight");
+    if (h.mtp_swa) L.sinks = wt(p + "attn_sinks.weight");
+    L.ffn_norm = wt(p + "ffn_norm.weight");
+    L.ffn_gate = wt(p + "ffn_gate.weight");
+    L.ffn_up = wt(p + "ffn_up.weight");
+    L.ffn_down = wt(p + "ffn_down.weight");
+    g_mtp_eh = wt(p + "nextn.eh_proj.weight");
+    g_mtp_enorm = wt(p + "nextn.enorm.weight");
+    g_mtp_hnorm = wt(p + "nextn.hnorm.weight");
+    // llama.cpp's head-norm fallback: shared_head_norm, then layer_output_norm, then output_norm
+    g_mtp_head_norm = g_tensors.count(p + "nextn.shared_head_norm.weight") ? wt(p + "nextn.shared_head_norm.weight")
+                      : g_tensors.count(p + "layer_output_norm.weight")    ? wt(p + "layer_output_norm.weight")
+                                                                           : g_out_norm;
   }
   ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(g_wctx, g_be);
   if (!buf) die("cannot allocate resident weights");
@@ -544,6 +571,7 @@ static std::vector<int> uncached(int l) {
 // Persistent activations and the sliding-window mask
 
 static ggml_tensor *g_x, *g_ffn_inp, *g_cur, *g_w, *g_swa_mask;
+static ggml_tensor* g_hid;  // last-layer hidden rows of the latest resident forward (MTP input)
 static int g_tmax = 8192;
 
 // Sliding-window attention runs over query chunks of kSwaQ tokens; chunk c attends to the
@@ -562,6 +590,7 @@ static void init_acts() {
   g_ffn_inp = ggml_new_tensor_2d(c, GGML_TYPE_F32, h.n_embd, g_tmax);
   g_cur = ggml_new_tensor_2d(c, GGML_TYPE_F32, h.n_embd, g_tmax);
   g_w = ggml_new_tensor_3d(c, GGML_TYPE_F32, 1, h.n_expert_used, g_tmax);
+  g_hid = ggml_new_tensor_2d(c, GGML_TYPE_F32, h.n_embd, g_tmax);
   // largest mask: Lk <= pad256(kSwaQ + window) rows per query, queries padded to kSwaQ
   const int64_t lk_max = std::max(pad_to(kSwaQ + h.n_swa, 256), pad_to(h.n_swa + 1, 256));
   g_swa_mask = ggml_new_tensor_1d(c, GGML_TYPE_F16, lk_max * pad_to(g_tmax, kSwaQ));
@@ -992,11 +1021,12 @@ static std::vector<float> read_logits(ggml_tensor* lg) {
 }
 
 // Every expert resident: the whole step is one graph.
-static std::vector<float> forward_resident(const Step& s, const std::vector<int32_t>& toks, std::span<const InputRows> rows) {
+static std::vector<float> forward_resident(const Step& s, const std::vector<int32_t>& toks, std::span<const InputRows> rows,
+                                           int n_logits) {
   const Config& h = g_cfg;
   const int T = s.T;
   static std::vector<char> decode_arena;
-  G g(32768, T == 1 ? &decode_arena : nullptr);
+  G g(32768, T <= 2 ? &decode_arena : nullptr);
   ggml_context* c = g.c;
   ggml_tensor* x;
   if (rows.empty()) {
@@ -1044,7 +1074,8 @@ static std::vector<float> forward_resident(const Step& s, const std::vector<int3
     }
     x = ggml_add(c, y, ffn_inp);
   }
-  ggml_tensor* last = ggml_view_2d(c, x, h.n_embd, 1, x->nb[1], (size_t)(T - 1) * x->nb[1]);
+  if (g_mtp) g.expand(ggml_cpy(c, x, cols(c, g_hid, T)));
+  ggml_tensor* last = ggml_view_2d(c, x, h.n_embd, n_logits, x->nb[1], (size_t)(T - n_logits) * x->nb[1]);
   if (skip & 16) {
     ggml_tensor* lg0 = ggml_scale(c, ggml_repeat_4d(c, ggml_sum(c, last), h.n_vocab, 1, 1, 1), 0.0f);
     ggml_set_output(lg0);
@@ -1065,7 +1096,9 @@ static std::vector<float> forward_resident(const Step& s, const std::vector<int3
     }
     log_routes(s.p0, T, l, all.data());
   }
-  return read_logits(lg);
+  std::vector<float> out((size_t)h.n_vocab * n_logits);
+  ggml_backend_tensor_get(lg, out.data(), 0, out.size() * 4);
+  return out;
 }
 
 // Fewer slots than experts: one graph per layer up to the router, then the experts.
@@ -1262,7 +1295,8 @@ static std::vector<float> forward_layers(const Step& s, const std::vector<int32_
 struct Session {
   ggml_context* ctx = nullptr;
   ggml_backend_buffer_t buf = nullptr;
-  std::vector<ggml_tensor*> kc, vc;  // per layer
+  std::vector<ggml_tensor*> kc, vc;  // per layer, then the NextN layer's ring when MTP is on
+  ggml_tensor* hprev = nullptr;      // hidden row of the last position SaveHidden kept (MTP)
 };
 
 static bool g_loaded = false;
@@ -1281,6 +1315,7 @@ void Load(const Options& o) {
   if (!g_be) die("no HIP device");
   const double t = now_s();
   open_model(o.model_path);
+  g_mtp = o.mtp && g_cfg.mtp && (o.expert_cache_gib <= 0);
   load_weights();
   init_experts(o.expert_cache_gib);
   init_acts();
@@ -1298,11 +1333,13 @@ void Load(const Options& o) {
   g_info.ubatch = g_tmax;
   g_info.slots = g_slots;
   g_info.all_experts_resident = g_all;
+  if (g_mtp && !g_all) die("MTP drafting needs every expert resident");
+  g_info.mtp = g_mtp;
   g_info.resident_bytes = g_resident_bytes;
   g_info.expert_cache_bytes = ggml_backend_buffer_get_size(g_slot_buf);
   g_info.staging_bytes = g_staging_bytes;
   size_t sb = 0;
-  for (int l = 0; l < h.n_layer; ++l)
+  for (int l = 0; l < h.n_layer + (g_mtp ? 1 : 0); ++l)
     sb += layer_rows(l) * (size_t)h.n_head_kv[l] * (h.head_k + h.head_v) * sizeof(ggml_fp16_t);
   g_info.session_bytes = sb;
   g_loaded = true;
@@ -1332,11 +1369,12 @@ Session* CreateSession() {
   if (!g_loaded) die("the engine is not loaded");
   const Config& h = g_cfg;
   auto s = std::make_unique<Session>();
-  s->ctx = ggml_init({ggml_tensor_overhead() * (size_t)(2 * h.n_layer + 8), nullptr, true});
-  for (int l = 0; l < h.n_layer; ++l) {
+  s->ctx = ggml_init({ggml_tensor_overhead() * (size_t)(2 * h.n_layer + 12), nullptr, true});
+  for (int l = 0; l < h.n_layer + (g_mtp ? 1 : 0); ++l) {
     s->kc.push_back(ggml_new_tensor_3d(s->ctx, GGML_TYPE_F16, h.head_k, h.n_head_kv[l], (int64_t)layer_rows(l)));
     s->vc.push_back(ggml_new_tensor_3d(s->ctx, GGML_TYPE_F16, h.head_v, h.n_head_kv[l], (int64_t)layer_rows(l)));
   }
+  s->hprev = ggml_new_tensor_1d(s->ctx, GGML_TYPE_F32, h.n_embd);
   s->buf = ggml_backend_alloc_ctx_tensors(s->ctx, g_be);
   if (!s->buf) {
     ggml_free(s->ctx);
@@ -1372,10 +1410,13 @@ std::size_t RowBytes(int layer, int part) {
   return g_be;
 }
 
-std::vector<float> Forward(Session* s, std::span<const std::int32_t> tokens, int p0, std::span<const InputRows> rows) {
+std::vector<float> Forward(Session* s, std::span<const std::int32_t> tokens, int p0, std::span<const InputRows> rows,
+                           int n_logits) {
   if (!g_loaded || !s) die("the engine is not loaded");
   if (tokens.empty() || (int)tokens.size() > g_tmax || p0 < 0 || p0 + (int)tokens.size() > g_ctx)
     die("forward outside the session's context or the prefill batch");
+  if (n_logits < 1 || n_logits > (int)tokens.size() || (n_logits > 1 && !g_all))
+    die("invalid number of logit rows");
   for (const std::int32_t t : tokens)
     if (t < 0 || t >= g_cfg.n_vocab) die("token id out of range");
   for (const InputRows& r : rows)
@@ -1392,7 +1433,7 @@ std::vector<float> Forward(Session* s, std::span<const std::int32_t> tokens, int
   const std::vector<int32_t> toks(tokens.begin(), tokens.end());
   // MIMO_STATS: every 50 single-token calls, where decode time went
   static const bool stats = getenv("MIMO_STATS") != nullptr;
-  if (!stats || st.T != 1) return g_all ? forward_resident(st, toks, rows) : forward_layers(st, toks, rows);
+  if (!stats || st.T != 1) return g_all ? forward_resident(st, toks, rows, n_logits) : forward_layers(st, toks, rows);
   static int n = 0;
   static double wall = 0, a0, m0, c0;
   static uint64_t uses0, hits0;
@@ -1402,7 +1443,7 @@ std::vector<float> Forward(Session* s, std::span<const std::int32_t> tokens, int
     uses0 = g_st.uses; hits0 = g_st.hits;
   }
   const double t0 = now_s();
-  auto out = g_all ? forward_resident(st, toks, rows) : forward_layers(st, toks, rows);
+  auto out = g_all ? forward_resident(st, toks, rows, n_logits) : forward_layers(st, toks, rows);
   wall += now_s() - t0;
   if (++n == 50) {
     fprintf(stderr, "mimo-v26: decode 50 tokens: %.2f s, attention+router %.2f, experts %.2f (CPU %.2f), admission wait %.2f, hits %.1f%%\n",
@@ -1411,6 +1452,58 @@ std::vector<float> Forward(Session* s, std::span<const std::int32_t> tokens, int
     n = 0;
   }
   return out;
+}
+
+bool HasMtp() { return g_mtp; }
+
+void SaveHidden(Session* s, int col) {
+  if (!g_mtp || !s || col < 0 || col >= g_tmax) die("invalid hidden row");
+  HIP_OK(hipMemcpy(s->hprev->data, (char*)g_hid->data + (size_t)col * g_hid->nb[1], ggml_nbytes(s->hprev),
+                   hipMemcpyDeviceToDevice));
+}
+
+int MtpDraft(Session* s, int p0, std::span<const std::int32_t> tokens, std::span<const int> cols) {
+  const Config& h = g_cfg;
+  if (!g_mtp || !s) die("MTP is not loaded");
+  const int n = (int)tokens.size();
+  if (n < 1 || n != (int)cols.size() || n > g_tmax || p0 < 0 || p0 + n > g_ctx) die("invalid MTP draft rows");
+  for (int i = 0; i < n; ++i)
+    if (tokens[i] < 0 || tokens[i] >= h.n_vocab || cols[i] < (i == 0 ? -1 : 0) || cols[i] >= g_tmax)
+      die("invalid MTP draft input");
+  const int L = h.n_layer;
+  g_layers[L].kc = s->kc[L];
+  g_layers[L].vc = s->vc[L];
+  Step st;
+  st.p0 = p0;
+  st.T = n;
+  for (int t = 0; t < n; ++t) st.pos.push_back(p0 + t);
+  plan_swa(st);
+  G g(4096);
+  ggml_context* c = g.c;
+  // hidden inputs: row i is the trunk's last-layer state of position p0 + i - 1
+  ggml_tensor* hin = nullptr;
+  std::vector<int32_t> idx;
+  for (int i = cols[0] < 0 ? 1 : 0; i < n; ++i) idx.push_back(cols[i]);
+  if (!idx.empty()) hin = ggml_get_rows(c, g_hid, g.in(GGML_TYPE_I32, {(int64_t)idx.size()}, idx));
+  if (cols[0] < 0) {
+    ggml_tensor* first = ggml_reshape_2d(c, s->hprev, h.n_embd, 1);
+    hin = hin ? ggml_concat(c, first, hin, 1) : first;
+  }
+  std::vector<int32_t> tk(tokens.begin(), tokens.end());
+  ggml_tensor* e = ggml_get_rows(c, g_tok_embd, g.in(GGML_TYPE_I32, {n}, tk));
+  ggml_tensor* cat = ggml_concat(c, norm(c, e, g_mtp_enorm), norm(c, hin, g_mtp_hnorm), 0);
+  ggml_tensor* cur = ggml_mul_mat(c, g_mtp_eh, cat);
+  ggml_tensor* pos = g.in(GGML_TYPE_I32, {n}, st.pos);
+  ggml_tensor* ffn_inp = attention(g, L, st, cur, pos);
+  ggml_tensor* y = ggml_add(c, dense_ffn(g, L, norm(c, ffn_inp, g_layers[L].ffn_norm)), ffn_inp);
+  ggml_tensor* last = ggml_view_2d(c, y, h.n_embd, 1, y->nb[1], (size_t)(n - 1) * y->nb[1]);
+  ggml_tensor* am = ggml_argmax(c, ggml_mul_mat(c, g_output, norm(c, last, g_mtp_head_norm)));
+  ggml_set_output(am);
+  g.expand(am);
+  run(g);
+  int32_t d = 0;
+  ggml_backend_tensor_get(am, &d, 0, sizeof d);
+  return d;
 }
 
 }  // namespace gufo::models::mimo_v26::engine

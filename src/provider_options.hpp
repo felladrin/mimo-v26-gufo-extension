@@ -27,7 +27,7 @@ inline constexpr int kDefaultContext = 65536;
 std::optional<sampling::TextSamplingDefaults> ProbeSamplingDefaults(
     const core::GgufReader& reader);
 
-// --expert-cache-gib and --prefill-ubatch; throws std::invalid_argument.
+// --expert-cache-gib, --prefill-ubatch and --mtp-draft; throws std::invalid_argument.
 void ApplyProviderOptions(const ext::ParsedOptions& given,
                           engine::Options& options);
 

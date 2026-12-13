@@ -29,6 +29,11 @@ void ApplyProviderOptions(const ext::ParsedOptions& given,
       throw std::invalid_argument("--expert-cache-gib must be within 0-120");
     options.expert_cache_gib = *gib;
   }
+  if (const auto* mtp = ext::FindOption<std::int64_t>(given, "--mtp-draft")) {
+    if (*mtp != 0 && *mtp != 1)
+      throw std::invalid_argument("--mtp-draft must be 0 or 1");
+    options.mtp = *mtp == 1;
+  }
   if (const auto* ubatch =
           ext::FindOption<std::int64_t>(given, "--prefill-ubatch")) {
     if (*ubatch < 1 || *ubatch > 32768)

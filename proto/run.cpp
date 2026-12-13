@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
   if (argc < 3) { fprintf(stderr, "usage: %s MODEL TOKENS [opts]\n", argv[0]); return 2; }
   E::Options o;
   o.model_path = argv[1];
-  int steps = 16, profile = 0;
+  int steps = 16, profile = 0, mtp_steps = 0;
   for (int i = 3; i + 1 < argc; i += 2) {
     std::string k = argv[i];
     if (k == "--ctx") o.context = atoi(argv[i + 1]);
@@ -31,6 +31,8 @@ int main(int argc, char** argv) {
     else if (k == "--threads") o.cpu_threads = atoi(argv[i + 1]);
     else if (k == "--admit") o.admit_per_layer = atoi(argv[i + 1]);
     else if (k == "--profile") profile = atoi(argv[i + 1]);
+    else if (k == "--mtp") mtp_steps = atoi(argv[i + 1]);
+    else if (k == "--no-mtp") o.mtp = atoi(argv[i + 1]) == 0;
     else { fprintf(stderr, "unknown option %s\n", k.c_str()); return 2; }
   }
   std::vector<int32_t> toks;
@@ -43,14 +45,28 @@ int main(int argc, char** argv) {
     const int ub = E::GetInfo().ubatch;
     double t0 = now();
     std::vector<float> lg;
-    for (size_t a = 0; a < toks.size(); a += ub) {
-      const size_t n = std::min<size_t>(ub, toks.size() - a);
-      lg = E::Forward(s, std::span<const int32_t>(toks.data() + a, n), (int)a);
-    }
+    auto prefill = [&](E::Session* ss) {
+      std::vector<float> out;
+      for (size_t a = 0; a < toks.size(); a += ub) {
+        const int n = (int)std::min<size_t>(ub, toks.size() - a);
+        out = E::Forward(ss, std::span<const int32_t>(toks.data() + a, n), (int)a);
+        if (E::HasMtp()) {
+          // the NextN layer's rows for the last positions of the chunk (its window), then keep the last hidden row
+          const int m = std::min(n, 128);
+          std::vector<int> cols;
+          for (int i = 0; i < m; ++i) cols.push_back(n - m + i - 1);
+          (void)E::MtpDraft(ss, (int)a + n - m, std::span<const int32_t>(toks.data() + a + n - m, m), cols);
+          E::SaveHidden(ss, n - 1);
+        }
+      }
+      return out;
+    };
+    lg = prefill(s);
     const double tp = now() - t0;
     fprintf(stderr, "prefill %zu tokens in %.2f s = %.2f tok/s\n", toks.size(), tp, toks.size() / tp);
     int p = (int)toks.size();
     double td = 0;
+    std::vector<int32_t> plain;
     for (int st = 0; st < steps; ++st) {
       float mx = *std::max_element(lg.begin(), lg.end());
       double z = 0;
@@ -63,6 +79,7 @@ int main(int argc, char** argv) {
       for (int k = 0; k < 5; ++k) printf(" %d=%.4f", idx[k], lg[idx[k]] - lz);
       printf("\n");
       fflush(stdout);
+      plain.push_back(idx[0]);
       if (st + 1 == steps) break;
       const int32_t next = idx[0];
       const double t1 = now();
@@ -70,6 +87,45 @@ int main(int argc, char** argv) {
       td += now() - t1;
     }
     if (steps > 1) fprintf(stderr, "decode %d tokens in %.2f s = %.2f tok/s\n", steps - 1, td, (steps - 1) / td);
+    // --mtp N: a second session decodes N greedy tokens with one-token MTP drafts; they must equal the plain ones
+    if (mtp_steps > 0 && E::HasMtp()) {
+      E::Session* s2 = E::CreateSession();
+      std::vector<float> l2 = prefill(s2);
+      auto argmax = [&](const float* v) { return (int32_t)(std::max_element(v, v + E::GetInfo().vocab) - v); };
+      int P = (int)toks.size(), drafts = 0, accepted = 0;
+      std::vector<int32_t> out{argmax(l2.data())};
+      int32_t pending = out[0];
+      int32_t d = E::MtpDraft(s2, P, std::span<const int32_t>(&pending, 1), std::vector<int>{-1});
+      const double t2 = now();
+      while ((int)out.size() < mtp_steps) {
+        const int32_t pair[2] = {pending, d};
+        std::vector<float> v = E::Forward(s2, std::span<const int32_t>(pair, 2), P, {}, 2);
+        const int32_t t = argmax(v.data());
+        ++drafts;
+        if (t == d) {
+          ++accepted;
+          const int32_t b = argmax(v.data() + E::GetInfo().vocab);
+          out.push_back(d);
+          out.push_back(b);
+          P += 2;
+          pending = b;
+          const int32_t rows2[2] = {d, b};
+          d = E::MtpDraft(s2, P - 1, std::span<const int32_t>(rows2, 2), std::vector<int>{0, 1});
+        } else {
+          out.push_back(t);
+          P += 1;
+          pending = t;
+          d = E::MtpDraft(s2, P, std::span<const int32_t>(&t, 1), std::vector<int>{0});
+        }
+      }
+      const double tm = now() - t2;
+      size_t same = 0;
+      while (same < std::min(out.size(), plain.size()) && out[same] == plain[same]) ++same;
+      fprintf(stderr, "mtp: %zu tokens in %.2f s = %.2f tok/s (after the first), %d drafts, %d accepted (%.1f %%), "
+              "matches plain greedy on %zu of %zu\n", out.size() - 1, tm, (out.size() - 1) / tm, drafts, accepted,
+              100.0 * accepted / std::max(1, drafts), same, std::min(out.size(), plain.size()));
+      E::DestroySession(s2);
+    }
     // --profile N: decode N tokens per MIMO_PROF_SKIP variant (outputs wrong by design), after 5 warmup tokens
     for (const int v : {0, 1, 2, 4, 8, 32, 16, 0}) {
       if (!profile) break;

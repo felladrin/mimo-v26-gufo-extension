@@ -51,6 +51,20 @@
         "mimo-v26"
       ],
       "help": "Prompt tokens per prefill pass (default: 8192)"
+    },
+    {
+      "name": "--mtp-draft",
+      "type": "integer",
+      "commands": [
+        "serve",
+        "bench",
+        "prompt",
+        "chat"
+      ],
+      "providers": [
+        "mimo-v26"
+      ],
+      "help": "Draft one token per step with the model's first NextN (MTP) layer: 1 (default, every expert resident only) or 0"
     }
   ],
   "targets": {

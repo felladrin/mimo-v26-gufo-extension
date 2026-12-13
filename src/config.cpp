@@ -84,6 +84,22 @@ std::optional<Config> ReadConfig(const MetadataSource& m, std::string* error) {
       return fail("layer " + std::to_string(l) + ": incomplete feed-forward tensors");
     c.moe.push_back(moe);
   }
+  if (c.n_nextn > 0) {
+    const std::string b = "blk." + std::to_string(c.n_layer) + ".";
+    const auto proj = m.tensor(b + "nextn.eh_proj.weight");
+    const auto qkv = m.tensor(b + "attn_qkv.weight");
+    const auto kvh = kv[c.n_layer];
+    if (proj.size() >= 2 && proj[0] == static_cast<std::uint64_t>(2 * c.n_embd) && kvh > 0 &&
+        c.n_head % kvh == 0 && qkv.size() >= 2 &&
+        qkv[1] == static_cast<std::uint64_t>(c.n_head * c.head_k + kvh * (c.head_k + c.head_v)) &&
+        !m.tensor(b + "ffn_up.weight").empty() && !m.tensor(b + "nextn.enorm.weight").empty() &&
+        !m.tensor(b + "nextn.hnorm.weight").empty() &&
+        (pat[c.n_layer] == 0 || !m.tensor(b + "attn_sinks.weight").empty())) {
+      c.mtp = true;
+      c.mtp_head_kv = static_cast<int>(kvh);
+      c.mtp_swa = pat[c.n_layer] != 0;
+    }
+  }
   const auto embd = m.tensor("token_embd.weight");
   if (embd.size() < 2 || embd[0] != static_cast<std::uint64_t>(c.n_embd) ||
       m.tensor("output.weight").empty())

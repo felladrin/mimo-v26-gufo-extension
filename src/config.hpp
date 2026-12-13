@@ -40,6 +40,11 @@ struct Config {
   std::vector<int> n_head_kv;  // per trunk layer
   std::vector<bool> swa;       // per trunk layer: sliding-window attention
   std::vector<bool> moe;       // per trunk layer: routed experts (else dense FFN)
+  // The first NextN (MTP) layer, blk.<n_layer>, when the file has one with its
+  // projection: KV heads and whether it uses the sliding window.
+  bool mtp = false;
+  int mtp_head_kv = 0;
+  bool mtp_swa = false;
 };
 
 // Reads and checks the configuration: architecture `mimo2`, sigmoid routing

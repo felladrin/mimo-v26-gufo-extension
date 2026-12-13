@@ -23,6 +23,7 @@ struct Options {
   double expert_cache_gib{0};  // device slots for routed experts; 0 or more than the experts: all of them
   int admit_per_layer{4};   // decode misses admitted to the device slots per layer
   int cpu_threads{0};       // CPU expert threads (0: half the hardware threads)
+  bool mtp{true};           // load the first NextN layer for one-token drafts (every expert resident only)
 };
 
 struct Info {
@@ -34,6 +35,7 @@ struct Info {
   int ubatch{0};
   int slots{0};                       // device expert slots per MoE layer
   bool all_experts_resident{false};   // slots == experts: one graph per forward
+  bool mtp{false};                    // MtpDraft available
   std::size_t resident_bytes{0};      // weights and activations
   std::size_t expert_cache_bytes{0};  // device slots
   std::size_t staging_bytes{0};       // device staging + pinned host areas
@@ -74,9 +76,22 @@ struct InputRows {
 };
 
 // Evaluates `tokens` at positions p0.. in `session` and returns the logits of
-// the last token. Positions before p0 must hold earlier rows.
+// the last `n_logits` tokens (vocab floats each, in order; more than one only
+// with every expert resident). Positions before p0 must hold earlier rows.
+// With MTP loaded, the tokens' last-layer hidden rows stay on the device until
+// the next Forward (columns 0..T-1 for SaveHidden and MtpDraft).
 std::vector<float> Forward(Session* session, std::span<const std::int32_t> tokens,
-                           int p0, std::span<const InputRows> rows = {});
+                           int p0, std::span<const InputRows> rows = {}, int n_logits = 1);
+
+// MTP (one NextN layer, llama.cpp's graph_mtp). Row i of a draft call is
+// position p0 + i: it combines token i with the trunk's hidden row of position
+// p0 + i - 1, taken from column cols[i] of the latest Forward, or (cols[0] == -1)
+// from the row SaveHidden kept in the session. Writes the NextN layer's keys and
+// values for those positions and returns the greedy draft after the last row.
+[[nodiscard]] bool HasMtp();
+void SaveHidden(Session* session, int col);
+[[nodiscard]] int MtpDraft(Session* session, int p0, std::span<const std::int32_t> tokens,
+                           std::span<const int> cols);
 
 // The engine's GPU backend (a ggml_backend_t), for the vision encoder; callers
 // serialize its use with Forward.
