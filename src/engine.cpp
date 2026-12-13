@@ -662,8 +662,13 @@ struct G {
 };
 
 static ggml_gallocr_t g_alloc;
+static bool g_reserve_only = false;  // reserve_compute(): size the buffer for the graph, compute nothing
 
 static void run_async(G& g) {
+  if (g_reserve_only) {
+    if (!ggml_gallocr_reserve(g_alloc, g.gf)) die("cannot allocate the compute buffer");
+    return;
+  }
   if (!ggml_gallocr_alloc_graph(g_alloc, g.gf)) die("graph allocation failed");
   for (auto& [t, b] : g.inputs) ggml_backend_tensor_set(t, b.data(), 0, b.size());
   if (ggml_backend_graph_compute_async(g_be, g.gf) != GGML_STATUS_SUCCESS) die("graph compute failed");
@@ -1112,6 +1117,7 @@ static std::vector<float> forward_resident(const Step& s, const std::vector<int3
   ggml_tensor* lg = logits_of(g, last);
   for (auto& [l, ids] : logged) g.expand(ids);
   run(g);
+  if (g_reserve_only) return {};
   for (size_t i = 0; i < logged.size();) {
     const int l = logged[i].first;
     std::vector<int32_t> all;
@@ -1328,6 +1334,26 @@ struct Session {
 static bool g_loaded = false;
 static Info g_info;
 
+// The compute buffer only grows (ggml-alloc keeps it at the largest graph so far). Allocate its peak at load: a
+// full prefill pass that ends at the context end, so the most key rows. Gufo checks --sessions against the free
+// memory after load (ResourceClaim), which then already excludes it. With every expert resident the pass is one
+// graph, reserved without computing; otherwise it runs, into a session that is dropped.
+static void reserve_compute() {
+  const int T = std::min(g_tmax, g_ctx);
+  Session* s = CreateSession();
+  const std::vector<std::int32_t> toks(T, 0);
+  g_reserve_only = g_all;
+  try {
+    (void)Forward(s, toks, g_ctx - T);
+  } catch (...) {
+    g_reserve_only = false;
+    DestroySession(s);
+    throw;
+  }
+  g_reserve_only = false;
+  DestroySession(s);
+}
+
 static size_t layer_rows(int l) { return g_cfg.swa[l] ? (size_t)ring_rows() : (size_t)g_ctx_pad; }
 
 void Load(const Options& o) {
@@ -1369,8 +1395,10 @@ void Load(const Options& o) {
     sb += layer_rows(l) * (size_t)h.n_head_kv[l] * (h.head_k + h.head_v) * sizeof(ggml_fp16_t);
   g_info.session_bytes = sb;
   g_loaded = true;
-  fprintf(stderr, "mimo-v26: loaded in %.1f s (%d slots per layer, session %.2f GiB)\n", now_s() - t, g_slots,
-          sb / 1073741824.0);
+  reserve_compute();
+  g_info.compute_bytes = ggml_gallocr_get_buffer_size(g_alloc, 0);
+  fprintf(stderr, "mimo-v26: loaded in %.1f s (%d slots per layer, session %.2f GiB, compute buffer %.2f GiB)\n",
+          now_s() - t, g_slots, sb / 1073741824.0, g_info.compute_bytes / 1073741824.0);
 }
 
 const Info& GetInfo() { return g_info; }
