@@ -803,6 +803,9 @@ public:
     if (slot.mtp_pending && *slot.mtp_pending != t)
       throw std::logic_error("MiMo advance differs from the emitted token");
     Evaluate(slot, {&t, 1});
+    // a pending token is evaluated now; left set, the next DecodeStep would evaluate it again
+    slot.mtp_pending.reset();
+    slot.mtp_draft.reset();
     if (engine::HasMtp()) {
       const std::lock_guard lock(engine_mutex_);
       (void)engine::MtpDraft(slot.session, static_cast<int>(slot.position) - 1, {&t, 1}, std::vector<int>{-1});
