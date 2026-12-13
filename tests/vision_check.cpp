@@ -57,8 +57,22 @@ int main(int argc, char** argv) {
   int arg = 3;
   const bool fa = std::strcmp(argv[arg], "fa") == 0;
   if (fa) ++arg;
-  ggml_backend_t cpu = ggml_backend_cpu_init();
-  ggml_backend_cpu_set_n_threads(cpu, std::getenv("THREADS") ? std::atoi(std::getenv("THREADS")) : 8);
+  // BACKEND=gpu: the first GPU device (HIP in run_vision_gpu_check.sh; ggml reports Strix Halo as an
+  // integrated GPU); otherwise the CPU.
+  const bool gpu = std::getenv("BACKEND") && std::strcmp(std::getenv("BACKEND"), "gpu") == 0;
+  ggml_backend_t cpu = nullptr;
+  if (gpu) {
+    cpu = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
+    if (!cpu) cpu = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+  } else {
+    cpu = ggml_backend_cpu_init();
+  }
+  if (!cpu) {
+    std::fprintf(stderr, "no %s backend\n", gpu ? "GPU" : "CPU");
+    return 2;
+  }
+  if (!gpu) ggml_backend_cpu_set_n_threads(cpu, std::getenv("THREADS") ? std::atoi(std::getenv("THREADS")) : 8);
+  std::printf("backend: %s\n", ggml_backend_name(cpu));
   v::Encoder encoder(argv[1], cpu, fa);
   int failed = 0;
   for (; arg + 2 < argc; arg += 3) {
