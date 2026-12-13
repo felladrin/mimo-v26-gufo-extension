@@ -110,7 +110,7 @@ What it checks:
 - Tokenizer: corpus lines and 6 files (code, Markdown, Chinese, Portuguese, whitespace runs) tokenize exactly like llama.cpp's `llama-tokenize`.
 - Chat template: 22 conversations (system prompts, multi-turn, reasoning history, thinking on and off, tools, images) render to the same text and tokens as llama.cpp's Jinja engine running the model's template.
 - Tool calls: calls rendered by the chat template scan back with Gufo's Qwen tool-call scanner into the same names and values, and the tool grammar spells them the same way.
-- Images: the image grid for 105,283 sizes, and the vision encoder against llama.cpp's `mtmd` on 6 synthetic images, with and without flash attention, on llama.cpp's ggml and on the vendored one (identical rows).
+- Images: the image grid for 52,640 image sizes, each under the normal and the low-detail cap, plus 3 extreme sizes (105,283 plans), the image budget against the context, and the vision encoder against llama.cpp's `mtmd` on 6 synthetic images, with and without flash attention, on llama.cpp's ggml and on the vendored one (identical rows).
 
 `tests/make_config_expected.py`, `tests/make_tokenizer_refs.sh` and `tests/make_template_refs.sh` regenerate the references in `tests/data`.
 
