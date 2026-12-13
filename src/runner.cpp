@@ -1025,6 +1025,15 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(const ext::TextRunnerOptions&
     engine_options.context = options.max_context ? static_cast<int>(options.max_context) : kDefaultContext;
     ApplyProviderOptions(options.provider_options, engine_options);
     engine::Load(engine_options);
+    // From here no Runner exists yet to stop the engine's threads; a joinable admission thread at exit would
+    // terminate the process. Stop them on every failure path below.
+    struct StopOnFailure {
+      bool armed = true;
+      ~StopOnFailure() {
+        if (armed)
+          engine::Shutdown();
+      }
+    } stop_on_failure;
     // Vision is opt-in: only an explicit --mmproj loads it (1.36 GiB of BF16 weights on the GPU, plus
     // its compute buffer, allocated here by the warmup).
     std::shared_ptr<vision::Encoder> vision;
@@ -1045,9 +1054,11 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(const ext::TextRunnerOptions&
     std::string fingerprint = options.disk_cache.model_artifact_fingerprint;
     if (!options.disk_cache.directory.empty() && fingerprint.empty())
       fingerprint = core::GgufIdentityHex(*reader);
-    return std::make_shared<Runner>(std::move(tokenizer), static_cast<std::uint32_t>(engine_options.context),
-                                    options.session_count, std::move(fingerprint), ProbeSamplingDefaults(*reader),
-                                    std::move(vision), std::move(vision_identity));
+    auto runner = std::make_shared<Runner>(std::move(tokenizer), static_cast<std::uint32_t>(engine_options.context),
+                                           options.session_count, std::move(fingerprint), ProbeSamplingDefaults(*reader),
+                                           std::move(vision), std::move(vision_identity));
+    stop_on_failure.armed = false;  // the Runner stops the engine from now on
+    return runner;
   } catch (const std::exception& e) {
     return fail(std::string("MiMo-V2.6-Flash load failed: ") + e.what());
   }

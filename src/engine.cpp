@@ -1371,8 +1371,25 @@ static void reserve_compute() {
 
 static size_t layer_rows(int l) { return g_cfg.swa[l] ? (size_t)ring_rows() : (size_t)g_ctx_pad; }
 
+static bool g_load_failed = false;
+
+static void load(const Options& o);
+
 void Load(const Options& o) {
   if (g_loaded) die("the engine is already loaded in this process");
+  // a failed load leaves globals half set (files, weights, threads): no second try in this process
+  if (g_load_failed) die("an earlier load failed in this process; start a new one");
+  try {
+    load(o);
+  } catch (...) {
+    g_load_failed = true;
+    g_loaded = false;  // reserve_compute runs after the engine counts as loaded
+    Shutdown();
+    throw;
+  }
+}
+
+static void load(const Options& o) {
   if (o.context < 256 || o.ubatch < 1) die("invalid context or ubatch");
   g_ctx = o.context;
   g_ctx_pad = pad_to(o.context, 256);
