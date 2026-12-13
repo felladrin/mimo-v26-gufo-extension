@@ -7,7 +7,7 @@
 //   IMAGE: binary PPM (P6, maxval 255), so both sides start from the same RGB8.
 //   OUT: n_tokens x n_embd float32, row-major; prints "tokens N dim D".
 //   fa: flash attention on (default off). MAX_TOKENS: --image-max-tokens
-//   (default: mtmd's, 46*46 for mimovl). Threads: $THREADS or 8.
+//   (default: mtmd's, 46*46 for mimovl). Threads: $THREADS or 8. GPU=1: encode on the GPU.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
   llama_model* model = llama_model_load_from_file(argv[1], mparams);
   if (!model) return 1;
   auto cparams = mtmd_context_params_default();
-  cparams.use_gpu = false;
+  cparams.use_gpu = std::getenv("GPU") && std::atoi(std::getenv("GPU")) != 0;  // GPU=1: llama.cpp --mmproj on the GPU
   cparams.n_threads = std::getenv("THREADS") ? std::atoi(std::getenv("THREADS")) : 8;
   if (argc > 6) cparams.image_max_tokens = std::atoi(argv[6]);
   cparams.warmup = false;
