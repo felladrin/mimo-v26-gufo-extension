@@ -1,0 +1,13 @@
+#!/bin/sh
+# Inside gufo-runtime, CPU only: every front-end check (tokenizer, chat template, tool calls, image grid,
+# vision encoder). Usage: run_front_checks.sh MODEL_FIRST_SHARD MMPROJ LLAMA_SRC LLAMA_CPU_BUILD GUFO_SRC IMAGE_DIR
+#   [GGML_VENDORED_LIB]   (see run_vision_check.sh)
+set -e
+MODEL=$1; MMPROJ=$2; L=$3; LB=$4; G=$5; IMG=$6; GV=${7:-}
+T=$(cd "$(dirname "$0")" && pwd)
+echo "## tokenizer"; $T/run_tokenizer_check.sh "$MODEL" "$L" "$LB"
+echo "## chat template"; $T/run_template_check.sh "$MODEL" "$L" "$LB"
+echo "## tool calls"; $T/run_tool_call_check.sh "$G"
+echo "## image grid"; $T/run_vision_plan_check.sh
+echo "## vision encoder"; $T/run_vision_check.sh "$MODEL" "$MMPROJ" "$L" "$LB" "$IMG" $GV
+echo "ALL FRONT CHECKS PASSED"
