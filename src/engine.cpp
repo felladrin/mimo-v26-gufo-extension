@@ -584,8 +584,12 @@ struct G {
   ggml_context* c = nullptr;
   ggml_cgraph* gf = nullptr;
   std::vector<std::pair<ggml_tensor*, std::vector<char>>> inputs;
-  explicit G(size_t nodes = 8192) {
-    c = ggml_init({ggml_tensor_overhead() * nodes * 2 + ggml_graph_overhead_custom(nodes, false), nullptr, true});
+  explicit G(size_t nodes = 8192, std::vector<char>* arena = nullptr) {
+    const size_t size = ggml_tensor_overhead() * nodes * 2 + ggml_graph_overhead_custom(nodes, false);
+    // A reused arena puts every tensor of an identically built graph at the same address, which the
+    // HIP backend needs to replay its captured graph (it compares whole tensor structs).
+    if (arena && arena->size() < size) arena->resize(size);
+    c = ggml_init({size, arena ? arena->data() : nullptr, true});
     gf = ggml_new_graph_custom(c, nodes, false);
   }
   ~G() { ggml_free(c); }
@@ -978,7 +982,8 @@ static std::vector<float> read_logits(ggml_tensor* lg) {
 static std::vector<float> forward_resident(const Step& s, const std::vector<int32_t>& toks, std::span<const InputRows> rows) {
   const Config& h = g_cfg;
   const int T = s.T;
-  G g(32768);
+  static std::vector<char> decode_arena;
+  G g(32768, T == 1 ? &decode_arena : nullptr);
   ggml_context* c = g.c;
   ggml_tensor* x;
   if (rows.empty()) {
