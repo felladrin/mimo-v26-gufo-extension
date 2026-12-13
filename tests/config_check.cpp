@@ -1,7 +1,8 @@
 // CPU check of ReadConfig on a real GGUF: the configuration it reads equals the original config.json
 // (tests/data/hf-config-expected.txt, written by make_config_expected.py), and it refuses files the engine
 // can't run. Reads metadata and tensor shapes only, no weights.
-// Usage: config_check EXPECTED_TXT SHARD [SHARD...]
+// With --sidecar, also CheckNextnSidecar on that NextN GGUF (llama.cpp's mtp-*.gguf).
+// Usage: config_check EXPECTED_TXT [--sidecar MTP_GGUF] SHARD [SHARD...]
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -38,26 +39,36 @@ static std::string Print(const Config& c) {
 }
 
 int main(int argc, char** argv) {
-  if (argc < 3) {
-    std::fprintf(stderr, "usage: config_check EXPECTED_TXT SHARD [SHARD...]\n");
+  int a0 = 2;
+  const char* sidecar = nullptr;
+  if (argc > 3 && std::string(argv[2]) == "--sidecar") {
+    sidecar = argv[3];
+    a0 = 4;
+  }
+  if (argc <= a0) {
+    std::fprintf(stderr, "usage: config_check EXPECTED_TXT [--sidecar MTP_GGUF] SHARD [SHARD...]\n");
     return 2;
   }
-  std::map<std::string, std::vector<std::uint64_t>> shapes;
-  gguf_context* first = nullptr;
-  for (int i = 2; i < argc; ++i) {
+  const auto read_shapes = [](const char* path, TensorShapes& out, gguf_context** keep) {
     ggml_context* meta = nullptr;
-    gguf_context* g = gguf_init_from_file(argv[i], {true, &meta});
-    if (!g) {
+    gguf_context* g = gguf_init_from_file(path, {true, &meta});
+    if (!g) return false;
+    for (int64_t t = 0; t < gguf_get_n_tensors(g); ++t) {
+      const ggml_tensor* x = ggml_get_tensor(meta, gguf_get_tensor_name(g, t));
+      out[x->name] = {(std::uint64_t)x->ne[0], (std::uint64_t)x->ne[1], (std::uint64_t)x->ne[2],
+                      (std::uint64_t)x->ne[3]};
+    }
+    ggml_free(meta);
+    if (keep) *keep = g; else gguf_free(g);
+    return true;
+  };
+  TensorShapes shapes;
+  gguf_context* first = nullptr;
+  for (int i = a0; i < argc; ++i) {
+    if (!read_shapes(argv[i], shapes, i == a0 ? &first : nullptr)) {
       std::fprintf(stderr, "FAIL: cannot read %s\n", argv[i]);
       return 1;
     }
-    for (int64_t t = 0; t < gguf_get_n_tensors(g); ++t) {
-      const ggml_tensor* x = ggml_get_tensor(meta, gguf_get_tensor_name(g, t));
-      shapes[x->name] = {(std::uint64_t)x->ne[0], (std::uint64_t)x->ne[1], (std::uint64_t)x->ne[2],
-                         (std::uint64_t)x->ne[3]};
-    }
-    ggml_free(meta);
-    if (i == 2) first = g; else gguf_free(g);
   }
   // `hide` drops tensors, `add` adds them, `u32`/`str` override metadata: each refusal case changes one thing.
   std::set<std::string> hide;
@@ -151,6 +162,43 @@ int main(int argc, char** argv) {
     fail = 1;
   } else {
     std::printf("PASS: loads without MTP when the NextN projection is missing\n");
+  }
+  if (sidecar) {
+    TensorShapes side_all;
+    if (!read_shapes(sidecar, side_all, nullptr)) {
+      std::printf("FAIL: cannot read %s\n", sidecar);
+      return 1;
+    }
+    const std::string pre = "blk." + std::to_string(cfg->n_layer) + ".";
+    TensorShapes model_nextn, side;
+    for (const auto& [n, d] : shapes) if (n.rfind(pre, 0) == 0) model_nextn[n] = d;
+    for (const auto& [n, d] : side_all) if (n.rfind(pre, 0) == 0) side[n] = d;
+    const std::string ok = CheckNextnSidecar(*cfg, model_nextn, side);
+    std::printf("%s: the sidecar's NextN layer (%zu tensors) matches the model file's%s%s\n", ok.empty() ? "PASS" : "FAIL",
+                side.size(), ok.empty() ? "" : ": ", ok.c_str());
+    fail |= !ok.empty();
+    struct SideCase {
+      const char* what;
+      const char* expect;
+      std::function<void(Config&, TensorShapes&)> change;
+    };
+    const SideCase side_cases[] = {
+        {"another width", "attn_qkv", [&](Config&, TensorShapes& t) { t[pre + "attn_qkv.weight"][1] += 192; }},
+        {"a missing tensor", "has no", [&](Config&, TensorShapes& t) { t.erase(pre + "ffn_down.weight"); }},
+        {"an extra tensor", "has not", [&](Config&, TensorShapes& t) { t[pre + "nextn.embed_tokens.weight"] = {4096, 152576, 1, 1}; }},
+        {"a model file without a NextN layer", "no complete NextN layer", [&](Config& c, TensorShapes&) { c.mtp = false; }},
+    };
+    for (const auto& c : side_cases) {
+      Config model = *cfg;
+      TensorShapes t = side;
+      c.change(model, t);
+      const std::string why = CheckNextnSidecar(model, model_nextn, t);
+      const bool pass = !why.empty() && why.find(c.expect) != std::string::npos;
+      std::printf("%s: refuses a sidecar with %s (%s)\n", pass ? "PASS" : "FAIL", c.what, why.c_str());
+      fail |= !pass;
+    }
+  } else {
+    std::printf("SKIP: no --sidecar, CheckNextnSidecar not checked\n");
   }
   gguf_free(first);
   return fail;

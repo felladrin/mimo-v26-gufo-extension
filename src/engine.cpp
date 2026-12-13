@@ -150,6 +150,13 @@ static void open_model(const std::string& first, const std::string& mtp_path) {
     if (fd < 0) die(std::string("cannot open ") + mf);
     g_fds.push_back(fd);
     const std::string pre = "blk." + std::to_string(g_cfg.n_layer) + ".";
+    const auto dims = [](const FileTensor& f) {
+      return std::vector<std::uint64_t>{(uint64_t)f.ne[0], (uint64_t)f.ne[1], (uint64_t)f.ne[2], (uint64_t)f.ne[3]};
+    };
+    TensorShapes model_nextn, sidecar_nextn;
+    for (const auto& [name, f] : g_tensors)
+      if (name.rfind(pre, 0) == 0) model_nextn[name] = dims(f);
+    std::map<std::string, FileTensor> merged;
     for (int64_t i = 0; i < gguf_get_n_tensors(g); ++i) {
       const char* name = gguf_get_tensor_name(g, i);
       if (std::string(name).rfind(pre, 0) != 0) continue;
@@ -160,10 +167,14 @@ static void open_model(const std::string& first, const std::string& mtp_path) {
       f.bytes = gguf_get_tensor_size(g, i);
       f.type = gguf_get_tensor_type(g, i);
       for (int d = 0; d < 4; ++d) f.ne[d] = t->ne[d];
-      g_tensors[name] = f;
+      sidecar_nextn[name] = dims(f);
+      merged[name] = f;
     }
     gguf_free(g);
     ggml_free(meta);
+    if (const std::string why = CheckNextnSidecar(g_cfg, model_nextn, sidecar_nextn); !why.empty())
+      die(std::string("--mtp-gguf ") + mf + ": " + why);
+    for (auto& [name, f] : merged) g_tensors[name] = f;
     fprintf(stderr, "mimo-v26: NextN layer from %s\n", mf);
   }
 }
@@ -293,6 +304,10 @@ static void load_weights() {
     L.ffn_gate = wt(p + "ffn_gate.weight");
     L.ffn_up = wt(p + "ffn_up.weight");
     L.ffn_down = wt(p + "ffn_down.weight");
+    // llama.cpp's graph_mtp uses these when present; this engine drafts with token_embd and output only
+    for (const char* own : {"nextn.embed_tokens.weight", "nextn.shared_head_head.weight"})
+      if (g_tensors.count(p + own))
+        die(p + own + ": a NextN layer with its own embeddings or head is not supported; pass --mtp-draft 0");
     g_mtp_eh = wt(p + "nextn.eh_proj.weight");
     g_mtp_enorm = wt(p + "nextn.enorm.weight");
     g_mtp_hnorm = wt(p + "nextn.hnorm.weight");

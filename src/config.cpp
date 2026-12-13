@@ -124,4 +124,29 @@ std::optional<Config> ReadConfig(const MetadataSource& m, std::string* error) {
   return c;
 }
 
+std::string CheckNextnSidecar(const Config& model, const TensorShapes& model_nextn,
+                              const TensorShapes& sidecar_nextn) {
+  const std::string layer = "blk." + std::to_string(model.n_layer);
+  if (!model.mtp)
+    return "the model file has no complete NextN layer (" + layer +
+           ", mimo2.nextn_predict_layers above 0), so there is nothing for --mtp-gguf to replace";
+  const auto shape = [](const std::vector<std::uint64_t>& d) {
+    std::string s = "[";
+    for (std::size_t i = 0; i < d.size(); ++i)
+      s += (i ? ", " : "") + std::to_string(d[i]);
+    return s + "]";
+  };
+  for (const auto& [name, dims] : model_nextn) {
+    const auto it = sidecar_nextn.find(name);
+    if (it == sidecar_nextn.end())
+      return "it has no " + name;
+    if (it->second != dims)
+      return name + " is " + shape(it->second) + " there, " + shape(dims) + " in the model file";
+  }
+  for (const auto& [name, dims] : sidecar_nextn)
+    if (!model_nextn.count(name))
+      return "it has " + name + ", which the model file's NextN layer has not";
+  return "";
+}
+
 }  // namespace gufo::models::mimo_v26

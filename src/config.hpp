@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -52,5 +53,15 @@ struct Config {
 // on every sliding-window layer. Returns nullopt with `error` set otherwise.
 std::optional<Config> ReadConfig(const MetadataSource& source,
                                  std::string* error);
+
+// Tensor shapes by name.
+using TensorShapes = std::map<std::string, std::vector<std::uint64_t>>;
+
+// --mtp-gguf: a NextN layer from another GGUF replaces the model file's
+// blk.<n_layer>.* tensors, so it must be that layer: the same tensor names and
+// shapes (the types may differ). `model_nextn` and `sidecar_nextn` hold the
+// blk.<n_layer>.* tensors of each file. Returns the reason it is not, or "".
+std::string CheckNextnSidecar(const Config& model, const TensorShapes& model_nextn,
+                              const TensorShapes& sidecar_nextn);
 
 }  // namespace gufo::models::mimo_v26

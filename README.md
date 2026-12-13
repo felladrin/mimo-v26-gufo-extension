@@ -89,7 +89,8 @@ A session keeps every position of the 9 full-attention layers (23,040 bytes per 
 ```sh
 python3 tests/make_vision_images.py /tmp/img
 podman run --rm --network none --userns keep-id -v "$PWD":/ext -v /path/to/src:/src -v /path/to/model:/model:ro \
-  -v /tmp/img:/img:ro ghcr.io/gufo-org/toolboxes/gufo-runtime:0.41.0 sh -c 'cd /ext &&
+  -v /tmp/img:/img:ro -e MTP_GGUF=/model/mtp-MiMo-V2.6-Flash-MOPD-Q8_0.gguf \
+  ghcr.io/gufo-org/toolboxes/gufo-runtime:0.41.0 sh -c 'cd /ext &&
   GGML_CMAKE_ARGS=-DGGML_LLAMAFILE=ON tests/build_ggml_cpu.sh /tmp/ggml &&
   tests/run_cpu_tests.sh /model/MiMo-V2.6-Flash-MOPD-BPW2.5-00001-of-00003.gguf \
     /model/mmproj-MiMo-V2.6-Flash-MOPD-BF16.gguf /src/llama.cpp /src/llama.cpp/build-cpu /src/gufo /img /tmp/ggml/ggml/src'
@@ -97,7 +98,7 @@ podman run --rm --network none --userns keep-id -v "$PWD":/ext -v /path/to/src:/
 
 What it checks:
 
-- Configuration: the 22 values the engine reads from the GGUF (sizes, per-layer KV heads, sliding-window and expert layers, RoPE bases, value scale, EOS) equal the original `config.json` (XiaomiMiMo/MiMo-V2.6-Flash-MOPD at `a4e75e0`), and the configuration reader refuses other architectures, other routing, misplaced attention sinks, missing experts, a missing output and an EOS outside the vocabulary.
+- Configuration: the 22 values the engine reads from the GGUF (sizes, per-layer KV heads, sliding-window and expert layers, RoPE bases, value scale, EOS) equal the original `config.json` (XiaomiMiMo/MiMo-V2.6-Flash-MOPD at `a4e75e0`), and the configuration reader refuses other architectures, other routing, misplaced attention sinks, missing experts, a missing output, an EOS outside the vocabulary, and malformed values (NextN layer counts at or above the block count, head sizes whose products overflow, embedding rows past `INT_MAX`, no layer with routed experts). With `MTP_GGUF` set, it also checks that the sidecar's NextN layer has the model file's tensor names and shapes, and that other widths, missing or extra tensors, and a model file without a NextN layer are refused, as `--mtp-gguf` does at load.
 - Provider options: the ranges, and `--prefill-ubatch 1` refused while MTP drafting is on (each decode step verifies 2 tokens in one pass).
 - Tokenizer: corpus lines and 6 files (code, Markdown, Chinese, Portuguese, whitespace runs) tokenize exactly like llama.cpp's `llama-tokenize`.
 - Chat template: 22 conversations (system prompts, multi-turn, reasoning history, thinking on and off, tools, images) render to the same text and tokens as llama.cpp's Jinja engine running the model's template.
