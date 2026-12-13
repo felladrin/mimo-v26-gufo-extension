@@ -45,6 +45,11 @@ void ApplyProviderOptions(const ext::ParsedOptions& given,
       throw std::invalid_argument("--prefill-ubatch must be within 1-32768");
     options.ubatch = static_cast<int>(*ubatch);
   }
+  // an MTP decode step verifies the pending token and the draft in one 2-token pass
+  if (options.mtp && options.ubatch < 2)
+    throw std::invalid_argument(
+        "--prefill-ubatch must be at least 2 with MTP drafting (--mtp-draft 1, the default); "
+        "pass --mtp-draft 0 to use 1");
 }
 
 }  // namespace gufo::models::mimo_v26

@@ -39,7 +39,7 @@ Provider options (`serve`, `prompt`, `chat`, `bench`):
 | Option | Default | Range | Meaning |
 | --- | --- | --- | --- |
 | `--expert-cache-gib` | 0 (every expert) | 0-120 | GPU memory for routed experts. Below the experts' size (84.3 GiB in `BPW2.5`), the missed experts run on the CPU; see Limits. |
-| `--prefill-ubatch` | 8192 | 1-32768 | Prompt tokens per prefill pass. 2048 keeps the compute buffers small when every expert is in GPU memory. |
+| `--prefill-ubatch` | 8192 | 1-32768 (2 or more with `--mtp-draft 1`) | Prompt tokens per prefill pass. 2048 keeps the compute buffers small when every expert is in GPU memory. |
 | `--mtp-draft` | 1 | 0 or 1 | Draft one token per decode step with the first NextN layer (only when every expert is in GPU memory). |
 | `--mtp-gguf` | the model file's own NextN layer | file | A GGUF that holds the NextN layer, in llama.cpp's `mtp-*.gguf` sidecar format. Only that layer is read. |
 
@@ -98,6 +98,7 @@ podman run --rm --network none --userns keep-id -v "$PWD":/ext -v /path/to/src:/
 What it checks:
 
 - Configuration: the 22 values the engine reads from the GGUF (sizes, per-layer KV heads, sliding-window and expert layers, RoPE bases, value scale, EOS) equal the original `config.json` (XiaomiMiMo/MiMo-V2.6-Flash-MOPD at `a4e75e0`), and the configuration reader refuses other architectures, other routing, misplaced attention sinks, missing experts, a missing output and an EOS outside the vocabulary.
+- Provider options: the ranges, and `--prefill-ubatch 1` refused while MTP drafting is on (each decode step verifies 2 tokens in one pass).
 - Tokenizer: corpus lines and 6 files (code, Markdown, Chinese, Portuguese, whitespace runs) tokenize exactly like llama.cpp's `llama-tokenize`.
 - Chat template: 22 conversations (system prompts, multi-turn, reasoning history, thinking on and off, tools, images) render to the same text and tokens as llama.cpp's Jinja engine running the model's template.
 - Tool calls: calls rendered by the chat template scan back with Gufo's Qwen tool-call scanner into the same names and values, and the tool grammar spells them the same way.
