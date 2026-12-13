@@ -1,0 +1,22 @@
+import json
+from dataclasses import dataclass, field
+
+
+@dataclass
+class ToolCall:
+    name: str
+    arguments: dict = field(default_factory=dict)
+
+    def render(self) -> str:
+        params = "".join(
+            f"<parameter={k}>{v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}</parameter>"
+            for k, v in self.arguments.items()
+        )
+        return f"<tool_call><function={self.name}>{params}</function></tool_call>"
+
+
+if __name__ == "__main__":
+    call = ToolCall("get_weather", {"city": "São Paulo", "days": 3, "units": ["c", "f"]})
+    print(call.render())  # -> <tool_call><function=get_weather>...
+    for i in range(10):
+        print(f"{i:>4d}\t{i ** 2:08.3f}\t{'x' * i!r}")

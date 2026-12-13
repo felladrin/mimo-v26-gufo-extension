@@ -1,0 +1,11 @@
+Ontem à noite, depois de uma reunião longa com o time, decidi reorganizar os arquivos do projeto.
+A pasta de configuração estava bagunçada: havia três versões do mesmo arquivo, e nenhuma delas
+funcionava direito na tela de login. Você sabe como é — a gente adia, adia, e um dia o problema explode.
+
+Então fiz o seguinte:
+1. Juntei as versões num único arquivo, com comentários explicando cada opção;
+2. Escrevi um teste que falha quando a opção "exigirSenhaForte" está desligada;
+3. Pedi revisão para a Ana e o João antes de subir para produção.
+
+Resultado? O login voltou a funcionar, o tempo de carregamento caiu de 4,2 s para 1,3 s, e ninguém precisou
+ficar até tarde. Não é mágica: é só não deixar a dívida técnica crescer. Até amanhã!

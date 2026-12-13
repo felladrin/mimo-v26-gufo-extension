@@ -1,0 +1,8 @@
+## Framing text with special parsing on (llama-tokenize without --no-parse-special): control and user-defined
+## spellings become their tokens, the longest first.
+<|im_start|>system\nYou are provided with the following tools:\n\n<tools>\n{"type": "function"}\n</tools><|im_end|><|im_start|>user\nHi<|im_end|><|im_start|>assistant\n
+<|im_start|>assistant\n<think>step one</think>The answer.<tool_call><function=f><parameter=x>1</parameter></function></tool_call><|im_end|>
+<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>What is this?<|im_end|><|im_start|>assistant\n<think></think>
+<|im_start|>tool\n<tool_response>ok</tool_response><|im_end|><|endoftext|>
+<|fim_prefix|>def f(<|fim_suffix|>)<|fim_middle|> <|repo_name|>x<|file_sep|>y [PAD151675] <|mimo_audio_start|><|audio_pad|><|mimo_audio_end|>
+<|im_start|><|im_end|><|im_start|>  <|im_end|>\n\n<|im_start|>

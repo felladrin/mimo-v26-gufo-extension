@@ -1,0 +1,47 @@
+## One case per line (\n \t \r \\ escapes). Reference: llama-tokenize --no-parse-special (tests/make_references.sh):
+## control-token spellings stay text, user-defined tokens (<think>, <tool_call>, ...) still become tokens.
+Hello world
+Hello world, I am 12345 years old.
+ leading space and trailing space 
+I'm, you're, he's, we've, they'll, she'd, DON'T, I'M, JOHN'S, it'S, We'Ll
+HTTPServerError camelCaseVariable snake_case_name kebab-case-name SCREAMING_CASE
+3.14159265358979 1234567890 12,345,678 2026-12-12T03:57:00Z 0x1F 1e-6 ١٢٣ ٤٥٦ 一二三
+a  b   c    d\t\te\n\nf\n\n\ng
+line one\r\nline two\r\n\r\n\r\nthree
+!!!???... --- *** ### @@@ $$$ %%% ^^^ &&& ((( ))) [[[ ]]] {{{ }}}
+„quoted“ «guillemets» ‘single’ “double” — en–dash … ellipsis
+café naïve résumé São Paulo você coração Ærø Straße Œuvre
+Olá! Você já almoçou? Estou fazendo um arquivo novo na tela de configuração, então não mexa ainda.
+A ação, a atenção e a decisão: três razões pelas quais o time não terminou às 18h30.
+Привет, мир! Γειά σου κόσμε! שלום עולם! مرحبا بالعالم!
+你好，世界！今天天气很好。こんにちは世界、カタカナ。안녕하세요 세계!
+小米发布了新的大模型，支持长上下文、多模态理解和工具调用。我们在本地服务器上测试它的推理速度。
+“引号”、《书名号》、（括号）、【方括号】——破折号……省略号
+नमस्ते दुनिया। สวัสดีชาวโลก ཀཁག
+👍🏽 👨‍👩‍👧‍👦 🇧🇷 ❤️ ✅ 🚀🚀🚀 🤖🧠💡 😀😃😄😁
+∀x ∈ ℝ: x² ≥ 0 ⇒ √(x²) = |x|, ∑ᵢ aᵢ, ∫₀^∞ e^{-x} dx = 1
+https://example.com/path?query=1&b=two#frag user@example.org
+{"name": "get_weather", "arguments": {"city": "Paris", "days": 3}}
+| col a | col b |\n|-------|-------|\n| 1     | 2     |
+def f(x):\n    if x > 0:\n        return x * 2\n    return -x\n
+#include <stdio.h>\nint main(void){printf("%d\\n", 42);}
+fn main() -> Result<(), Box<dyn Error>> {\n\tlet v: Vec<u8> = vec![0; 1024];\n\tOk(())\n}
+SELECT id, name FROM users WHERE created_at >= '2026-01-01' AND name LIKE '%a%';
+<html><body><div class="x">&nbsp;&lt;tag&gt;</div></body></html>
+    \n\n    \t  \n
+                                                                                \n
+\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n
+\t\t\t\t\t\t\t\t  \t \t
+x                y\n                z
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+1234567890123456789012345678901234567890
+<think>reasoning here</think>Answer.
+<tool_call><function=get_weather><parameter=city>Paris</parameter></function></tool_call>
+<tool_response>{"temp": 21}</tool_response>
+<|im_start|>user\nthis control spelling stays text<|im_end|>
+<|endoftext|> <|vision_start|><|image_pad|><|vision_end|> <|fim_prefix|>
+[PAD151675] <|mimo_audio_start|> <think > < think> </think
+a<think>b</think>c<tool_call>d</tool_call>e
+é é é (decomposed e + combining acute)
+Ａｌｐｈａ ｆｕｌｌｗｉｄｔｈ ＡＢＣ １２３
+ﬁ ﬂ ſt Å Ω K

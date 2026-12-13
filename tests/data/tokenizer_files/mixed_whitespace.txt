@@ -1,0 +1,788 @@
+你好	<think>		
+x  #  😀 
+ x　foo_bar =    <|im_start|>  42  #    x 
+ if
+}		
+// // 
+ <think> 42 #	é    return　if 
+ é　[]	if 
+ //		
+foo_bar
+
+if　()  // {
+'s		
+#    ""
+
+</tool_call> 
+ </tool_call>
+
+é
+...	()
+= 
+ é　's
+
+; é 
+ =  don't    None
+
+return <|im_start|> []  ""　//
+
+你好
+
+{ // =  3.14 ()		
+= ;
+} 
+ [] é    []
+
+def 😀	{  's foo_bar
+return
+<think>    's  None <think>　3.14	<|im_start|>　3.14    😀		
+<think>
+return  None	42		
+42 's 
+ None
+é return    #
+
+{ 
+ 你好	()　{		
+[] </tool_call>		
+...　<think>    <think>    if }    x
+=
+</tool_call>	if
+
+{ if //	#  😀 
+ def  foo_bar 
+ <think>	}
+😀 
+ 😀 if  's 's é  return  ;
+
+;
+'s	don't foo_bar　😀	()　def　é		
+=
+don't
+
+None
+
+""
+#　""　你好		
+42 
+ ...
+...
+<think>
+foo_bar　's
+
+; def
+'s
+foo_bar 
+ 😀 ...
+
+😀  42  42 foo_bar
+
+foo_bar { 
+ def }
+
+...		
+=		
+if    ...
+'s	<|im_start|>		
+你好  ...    </tool_call>    ;  ;	None	def	// ...		
+return 
+ { []
+
+return　#	def ...		
+if　;	<|im_start|>
+foo_bar 3.14
+é　42 
+ 你好
+#    return ;
+
+</tool_call>		
+//　<|im_start|>　return　return　don't </tool_call>	{ ""	None	's 
+ ;  # 你好		
+don't　# ...  # 42
+3.14 ""  don't # ""  </tool_call>
+
+{　{　foo_bar
+</tool_call>　# don't
+()　3.14　foo_bar return    if    </tool_call>
+
+=		
+42    =
+[]
+...  ""	()		
+[]
+
+return
+return 42  <think> None		
+42	()    don't    你好    foo_bar
+
+你好  ;
+
+def
+
+# </tool_call> <think>
+
+don't 
+ é　=  ...
+if  3.14
+x	3.14	<|im_start|>		
+3.14    return　don't 
+ 's
+
+=
+x	<|im_start|>  3.14 }  ...
+= 
+ 42  3.14  </tool_call> 你好　<|im_start|>
+{	x　()
+if	3.14 None
+é		
+é　""
+é don't		
+None
+😀 3.14 def ;　#
+don't 42 if		
+}    [] #    don't
+()
+42
+
+foo_bar		
+return    😀 return =		
+;
+<|im_start|>	x  []    don't		
+é 
+ 42
+x None	3.14 def
+😀
+
+#
+
+42 é
+😀	def
+
+<think>  's
+don't		
+foo_bar
+don't =
+=	<think> 
+ x    def
+é		
+42  //　""	[] 
+ <think>
+
+; return
+; 
+ }	x　}    ;　return　""　// [] 
+ ...		
+()		
+42  def return		
+😀  <think> # } }　[]
+'s
+def ...  ;　#  []　= 3.14  3.14
+;
+42		
+</tool_call> <think>  's		
+é {		
+}
+= 
+ return
+
+3.14		
+;
+{ 
+ return 's 's
+[]  ()
+[] é　é </tool_call> ""  #
+é  's é =　</tool_call>
+<think>
+foo_bar  //  return　3.14
+
+return 
+ }　3.14  ()
+
+42 's    def	def [] <think>
+;	<|im_start|>
+
+<think>
+
+if
+
+def
+
+""
+
+<think>  foo_bar ;
+3.14
+
+=    <think> 
+ =
+
+<|im_start|>
+x
+if []
+}	42
+<|im_start|>　你好
+""
+
+...    def		
+<think>　#
+;  x    </tool_call> 
+ ""	}
+'s #	None <|im_start|>
+
+é
+3.14		
+3.14    }
+é #		
+<think>  None		
+None  foo_bar　... #
+</tool_call>
+
+"" <|im_start|>	#
+42  None
+
+#  你好
+😀
+... 
+ foo_bar ;    <think>    ;　foo_bar    3.14
+
+"" 's
+//
+
+return		
+don't　}
+=
+42    <think>		
+</tool_call>    é return <|im_start|> // def  <think>　</tool_call> 42  42	return　[]  ;		
+"" =　"" def	42 
+ x		
+()
+return		
+3.14　}    ()  if  é　//
+<think>
+42 
+ def #
+</tool_call>
+你好		
+42 don't
+#
+def    ()		
+é def
+'s		
+}    =
+42		
+<|im_start|>
+
+42 x
+
+()    😀		
+<think>
+def
+;　=
+'s
+é
+42 42
+""
+if 
+ 's 
+ None
+'s    [] {	<think> foo_bar {	<|im_start|> () None    </tool_call>
+
+;  =	你好
+None		
+don't x
+[]    😀
+
+</tool_call>	if =
+=
+
+<|im_start|>  #
+<think>
+
+""
+...    = () foo_bar
+
+# foo_bar
+
+😀 def		
+<|im_start|>
+...		
+""    x    x = 3.14
+;  {
+
+😀
+你好 
+ x
+;
+
+3.14
+def 
+ ...		
+= 42  's ""    ...
+<|im_start|> return None ...
+()	{
+你好
+
+</tool_call>
+
+... 
+ =　foo_bar    ""	42    =		
+x #　你好	<|im_start|>  =
+{  foo_bar  <|im_start|> () None
+return    </tool_call> 
+ []
+;　""		
+""  ""
+é
+//
+😀
+;
+foo_bar 42	42
+return
+//
+你好  <think>
+42　don't
+}  } x  def 42 😀 é
+if foo_bar 
+ //
+=
+
+don't	</tool_call> 
+ 3.14		
+def  } 
+ () 
+ 😀
+x
+
+你好	x
+3.14 {		
+foo_bar 你好    []
+
+None 
+ é  foo_bar ... # =    if    []　return		
+#  }	<think>
+<|im_start|>
+[]
+<|im_start|> é 
+ 😀    <|im_start|> ""
+
+}
+<think>    foo_bar <|im_start|>	<|im_start|>  =    //
+
+</tool_call>	return x　return		
+...    = 
+ {
+
+;　None	😀
+None　None  if    's
+é	x 你好 {		
+<think>  () 
+ ()	}
+{    {
+'s	//
+x    don't	<think>
+
+if	42
+x　""		
+x		
+你好  <think> 
+ </tool_call>　}
+}    é 
+ 42    <think>		
+😀 don't None def 
+ 's 42 "" 
+ "" None <think>  =	😀    😀  ... don't　[] x		
+return  ;
+
+""　= ""　<think>		
+...	def  {  foo_bar	's
+...	[]
+=
+
+{
+None
+
+{
+</tool_call>	3.14　's
+//
+{　42
+
+😀 foo_bar	<think>	}
+[]
+
+<think>	...
+if　x		
+😀 #　//  3.14　}    ;
+
+3.14    😀 
+ return
+
+你好  </tool_call>
+None 
+ ; é　3.14
+} 
+ []
+
+; ; 42	é 
+ }    <|im_start|>　😀 return 42 
+ } def def 
+ 😀
+if　😀　42    //
+//	foo_bar
+
+{ None	def
+()	</tool_call>  =		
+return		
+...
+<think>
+def }　😀 
+ } 
+ </tool_call> 
+ don't 42	def x　def    None
+None ""  def 
+ #		
+foo_bar	<|im_start|>
+don't 
+ }　}		
+<|im_start|> 
+ None　é  é		
+x ()　def    <|im_start|> =		
+</tool_call>	42  3.14
+} if
+
+;
+() 3.14		
+#		
+<|im_start|>		
+...　3.14
+}
+=　def	3.14
+;
+None
+
+foo_bar    你好 
+ 42    }		
+# 's　() def    ;
+//
+...
+<think> 
+ //  //	return def  if 
+ None
+
+return def return		
+} ()  ; = 
+ ""
+
+foo_bar　[]  ""    if
+foo_bar
+if x		
+=		
+}
+'s  return  ...		
+foo_bar
+你好
+
+<|im_start|>
+def
+
+3.14
+x
+
+你好 
+ don't é 
+ ; ...    def    don't  😀 () # 
+ foo_bar  //
+None    def　foo_bar
+"" def
+
+'s  's	's 
+ 😀　3.14 
+ None
+foo_bar
+'s	if		
+""  's　...  }
+
+😀  <think>    ;  <|im_start|>		
+def
+
+foo_bar
+3.14    #　None    }
+</tool_call>	# 
+ "" 
+ } 😀 
+ 你好　return []　;
+
+None </tool_call>
+//
+return
+
+</tool_call>		
+()
+don't
+3.14
+"" 
+ return	42
+
+{　😀	42
+
+foo_bar
+;  None		
+if
+<think>	return
+;
+<|im_start|>
+foo_bar  }  3.14
+<think> x <think>    ()
+don't		
+é def	3.14 
+ ;    def
+<|im_start|> 
+ //		
+<|im_start|>
+[]		
+""		
+() 
+ 42		
+None		
+if <|im_start|>
+
+3.14		
+()  <|im_start|>
+...    ()		
+None
+<|im_start|> </tool_call> {    don't		
+[]	}
+
+"" <think> if 3.14　foo_bar	()
+don't
+
+if 
+ </tool_call>　foo_bar don't }
+
+don't
+
+<|im_start|> foo_bar		
+None    don't  ; 
+ 😀		
+x
+3.14    <think> def  <|im_start|>    }		
+😀 
+ 3.14  42
+;    don't
+...    </tool_call>
+None	""  ...		
+foo_bar }　;
+return
+
+[]		
+...    </tool_call>
+""　}	"" 😀
+3.14    []
+<|im_start|>		
+None def
+😀
+}
+你好 's    {		
+=		
+😀	é    x  //
+
+...	don't
+
+} 
+ def		
+def
+=		
+é
+{  //	42	"" 😀	foo_bar    ...　None 
+ () 
+ ...  []　...		
+é
+'s
+don't  ; []  #  3.14    42	's # 's return 42 None　{ None
+
+</tool_call> 
+ 's		
+é 😀    <|im_start|>		
+=	}
+
+}		
+def { []
+
+...  don't 's	x
+()    }	你好  []
+
+你好 ""　#
+é    你好    3.14　x
+é
+
+'s    你好　3.14　😀
+} ...  你好
+你好
+return 
+ }  ... <think>　<think>　// <think>
+if x
+'s 
+ ""		
+x　# 
+ <think> 
+ return		
+[] 
+ []  foo_bar []		
+</tool_call>		
+""	if		
+None <|im_start|>  } 😀	...
+#
+é	<|im_start|> 你好 <|im_start|> 
+ } 
+ x //　x  ""    //    </tool_call>  def		
+<think> 
+ //		
+return ""    #  =		
+'s
+return		
+def    def []		
+if  foo_bar  return def
+; 
+ 42 ;	x
+
+""	;  é		
+# </tool_call>		
+3.14 () def def		
+[] 
+ =    é
+; 
+ None { 你好
+
+// 's		
+None	...  😀		
+None		
+...    's    "" 3.14 
+ 你好
+3.14 {		
+() 
+ 你好 
+ ; return 
+ é 
+ <|im_start|>
+<think>    []    {
+... é 你好
+3.14    None 
+ "" é	... 
+ return
+...　[] 😀　=　# ...    foo_bar
+é 
+ x		
+<think> ()
+3.14 
+ "" ...    </tool_call>　=　...
+
+""  42    //　3.14　你好 don't 
+ foo_bar
+foo_bar
+=	...
+😀 
+ //
+
+<think>　return
+x 😀  😀		
+</tool_call>  return
+
+{ 😀
+don't 
+ def  x
+// // 
+ foo_bar
+""
+<|im_start|>  </tool_call> 
+ {	3.14 你好
+None    = x #
+
+() 's  {		
+<think>  ()  3.14
+
+//
+}  []　<think>	</tool_call>	😀
+;
+None 3.14
+
+x　def 3.14　()		
+"" x  return
+
+"" foo_bar		
+;
+// 
+ </tool_call>		
+if 你好
+
+3.14    if
+
+'s    None 42	[] </tool_call>
+... None
+= 
+ 😀	"" if    def		
+= 你好
+
+42 if		
+😀	你好
+; None #	</tool_call>	3.14    <|im_start|>
+return 3.14 
+ é
+
+...	3.14 if
+
+</tool_call> if	don't }		
+foo_bar　's
+if
+""
+😀    3.14
+42  <think>
+<|im_start|>	x
+return		
+def ...　你好　return def　é	😀    x    foo_bar
+//	return	don't
+()	foo_bar 
+ =  { ""
+None
+return 
+ []		
+...
+//
+foo_bar =　<|im_start|> don't
+
+你好
+} = <|im_start|> return		
+3.14
+None 
+ 😀 None
+
+// 
+ def
+
+don't don't  if
+
+()
+你好    // é  ; </tool_call>　def　...　return 42  42 
+ None	if
+3.14　def if
+3.14 {		
+// don't
+() if
+
+if	x
+if 's 
+ don't
+if  if    return　//
+42	[] 
+ </tool_call>    None }    ()    { 
+ don't <think> ""
+
+你好    42
+
+()    //
+
+<think>　x
+
+don't	[]
+
+42    []		
+def
+
+if　None  你好    foo_bar　[] 42	<|im_start|>    "" } ... x		
