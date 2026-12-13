@@ -7,6 +7,7 @@ MODEL=$1; MMPROJ=$2; L=$3; LB=$4; G=$5; IMG=$6; GV=${7:-}
 T=$(cd "$(dirname "$0")" && pwd)
 echo "## tokenizer"; $T/run_tokenizer_check.sh "$MODEL" "$L" "$LB"
 echo "## chat template"; $T/run_template_check.sh "$MODEL" "$L" "$LB"
+echo "## chat template, llama.cpp path"; $T/run_template_llama_check.sh "$L" "$LB"
 echo "## tool calls"; $T/run_tool_call_check.sh "$G"
 echo "## image grid"; $T/run_vision_plan_check.sh
 echo "## vision encoder"; $T/run_vision_check.sh "$MODEL" "$MMPROJ" "$L" "$LB" "$IMG" $GV
