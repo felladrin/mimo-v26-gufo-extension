@@ -59,11 +59,15 @@ int main(int argc, char** argv) {
   if (fa) ++arg;
   // BACKEND=gpu: the first GPU device (HIP in run_vision_gpu_check.sh; ggml reports Strix Halo as an
   // integrated GPU); otherwise the CPU.
+  // The backend registry (ggml_backend_init_by_type) is in libggml, which the CPU builds don't link, so the GPU
+  // path exists only when run_vision_gpu_check.sh defines VISION_CHECK_GPU.
   const bool gpu = std::getenv("BACKEND") && std::strcmp(std::getenv("BACKEND"), "gpu") == 0;
   ggml_backend_t cpu = nullptr;
   if (gpu) {
+#ifdef VISION_CHECK_GPU
     cpu = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
     if (!cpu) cpu = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+#endif
   } else {
     cpu = ggml_backend_cpu_init();
   }

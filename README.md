@@ -1,16 +1,120 @@
-# MiMo-V2.6-Flash for Gufo (work in progress)
+# mimo-v26-gufo-extension
 
-A Gufo 0.41.0 community extension (id `mimo_v26`) that serves Xiaomi MiMo-V2.6-Flash GGUFs (arch `mimo2`),
-built like the MiniMax-M3.1-Flash extension: vendored ggml (HIP), provider/probe/runner/engine split,
-`extension.json` and `extension.cmake`.
+A [Gufo](https://gufo.blog) extension (id `mimo_v26`) that serves [MiMo-V2.6-Flash-MOPD](https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD) (MoE, 8 of 256 routed experts per token, hybrid sliding-window and full attention) on a single AMD Strix Halo with 128 GB of unified memory.
 
-## Layout (planned)
-- `src/engine.*`: ggml graphs (hybrid sliding-window/full attention with sinks, sigmoid-routed experts),
-  the expert store and the key/value rows per session. Owner: engine side.
-- `src/runner.*`, `src/provider.cpp`, `src/probe.*`, `src/config.*`, `src/extension.cpp`: Gufo integration.
-- `src/tokenizer*`, `src/chat_template.*`, `src/text_contract.*`, `src/vision*`: front end (BPE with the qwen2
-  pre-tokenizer, the chat template, reasoning and tool-call parsing, the vision encoder). Owner: front side.
-- `third_party/ggml`: ggml from llama.cpp 1f48d0c2df (MIT). `third_party/llama.cpp`: llama.cpp's unicode tables (MIT).
+It reads the [AesSedai/MiMo-V2.6-Flash-MOPD-GGUF](https://huggingface.co/AesSedai/MiMo-V2.6-Flash-MOPD-GGUF) `BPW2.5` files (90.1 GiB, GGUF architecture `mimo2`), keeps every routed expert in GPU memory, and runs each forward pass as one ggml (HIP) graph. Decode drafts one token per step with the model's NextN (MTP) layer and checks it in the same pass as the next token.
 
-## License
-MIT (`LICENSE`). Vendored code: ggml and llama.cpp's unicode tables, both MIT (`third_party/*/LICENSE`).
+Status: 0.1.0, experimental. Text, images and tool calls. Tested only on Strix Halo (gfx1151) with Gufo 0.41.0.
+
+## Numbers
+
+Same machine (Strix Halo, gfx1151, 128 GB), same GGUF, a 33,475-token prompt and 256 generated tokens, through the OpenAI-compatible API:
+
+| Engine | Sampling | Prefill (tok/s) | Decode (tok/s) |
+| --- | --- | --- | --- |
+| Gufo 0.41.0 + this extension | temperature 0.8, top-k 40, top-p 0.95, min-p 0.05 | 348.20 | 26.21 |
+| Gufo 0.41.0 + this extension | greedy | 344.81 | 27.50 |
+| llama.cpp Vulkan b13146, `-ngl 99 -fa on -b 2048 -ub 2048 -np 1 -c 65536 --mmproj` | temperature 0.8, top-k 40, top-p 0.95, min-p 0.05 | 270.83 | 24.30 |
+
+Both Gufo runs used `--mmproj`, the Q8_0 NextN layer (`--mtp-gguf`), `--context 65536`, `--prefill-ubatch 2048` and `--cache-ram-bytes 2147483648`. Peak GPU memory (GTT) was 97,524 MiB in the first one; llama.cpp's was 97,878 MiB.
+
+Drafts are accepted 77 % to 97 % of the time with greedy sampling and 59 % to 93 % at temperature 0.8, depending on the text. Each accepted draft saves a decode step.
+
+Output agrees with llama.cpp (same GGUF, `-np 1`) through Gufo's HTTP API. On prompts of 403, 3,772 and 20,664 tokens, all 16 greedy tokens match, with a mean difference in top log-probability of 0.022 to 0.029 and a max of 0.156.
+
+## Install
+
+```sh
+gufo extension install /path/to/mimo-v26-gufo-extension --yes
+gufo serve --sessions 1 llm --model /path/to/MiMo-V2.6-Flash-MOPD-BPW2.5-00001-of-00003.gguf \
+  --mmproj /path/to/mmproj-MiMo-V2.6-Flash-MOPD-BF16.gguf \
+  --mtp-gguf /path/to/mtp-MiMo-V2.6-Flash-MOPD-Q8_0.gguf \
+  --context 65536 --prefill-ubatch 2048
+```
+
+The build vendors ggml and compiles for several minutes (`CMAKE_BUILD_PARALLEL_LEVEL` limits the build jobs).
+
+Provider options (`serve`, `prompt`, `chat`, `bench`):
+
+| Option | Default | Range | Meaning |
+| --- | --- | --- | --- |
+| `--expert-cache-gib` | 0 (every expert) | 0-120 | GPU memory for routed experts. Below the experts' size (84.3 GiB in `BPW2.5`), the missed experts run on the CPU; see Limits. |
+| `--prefill-ubatch` | 8192 | 1-32768 | Prompt tokens per prefill pass. 2048 keeps the compute buffers small when every expert is in GPU memory. |
+| `--mtp-draft` | 1 | 0 or 1 | Draft one token per decode step with the first NextN layer (only when every expert is in GPU memory). |
+| `--mtp-gguf` | the model file's own NextN layer | file | A GGUF that holds the NextN layer, in llama.cpp's `mtp-*.gguf` sidecar format. Only that layer is read. |
+
+The `mtp-MiMo-V2.6-Flash-MOPD-Q8_0.gguf` above is from [ggml-org/MiMo-V2.6-Flash-MOPD-GGUF](https://huggingface.co/ggml-org/MiMo-V2.6-Flash-MOPD-GGUF) (commit `fa1fa13`, sha256 `c2189e7130727e698f3b744859dc763da730fd00f4c42a2be2c613fc9d918b97`), and the mmproj from AesSedai's repo (commit `b6e95d5`).
+
+`--mtp-gguf` matters: the `BPW2.5` file's own NextN layer is Q6_K, and its drafts were accepted 47 % of the time, against 69 % for a Q8_0 copy of the same layer on the same prompt.
+
+Tool calls use the model's own format, Qwen3-Coder's XML (`<tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>`), parsed by Gufo's Qwen tool-call dialect. Reasoning uses `<think>` and `</think>`. With thinking off, the prompt closes an empty `<think></think>`, as the model's template does.
+
+### Containers: allow io_uring
+
+If Gufo runs in a container (podman or Docker), its seccomp profile must allow `io_uring_setup` and `io_uring_register`. The default profiles block them, and Gufo uses them to pin its prompt cache memory. Copy the default profile (`/usr/share/containers/seccomp.json` for podman), add this rule to its `syscalls` list, and pass it with `--security-opt seccomp=/path/to/profile.json`:
+
+```json
+{ "names": ["io_uring_setup", "io_uring_register"], "action": "SCMP_ACT_ALLOW", "args": [] }
+```
+
+The container also needs `--ulimit memlock=-1:-1`.
+
+### Images
+
+`--mmproj` loads the vision encoder (MiMo-VL, ported from llama.cpp's `mtmd`). An image is resized (aspect kept, sides in multiples of 32 pixels) to at most 2,116 tokens, as llama.cpp does for this model.
+
+### Memory
+
+With every expert in GPU memory, `--context 65536` and `--mmproj`, the process holds about 95 GiB of GTT (peak 97,524 MiB above), and the lowest free memory (MemAvailable) during the 33,475-token run was 22.3 GiB. So the kernel must let the GPU map that much: this machine boots with `amdgpu.gttsize=126976 ttm.pages_limit=32505856`. Don't run other large models next to it.
+
+A session keeps every position of the 9 full-attention layers (23,040 bytes per position, 1.41 GiB at 65,536 positions) and a 256-row ring for each of the 39 sliding-window layers (the window is 128).
+
+## Limits
+
+- With fewer expert slots than experts (`--expert-cache-gib` below 84.3 on `BPW2.5`), decode runs layer by layer and computes the missed experts on the CPU from the memory-mapped GGUF. It works (40 GiB: prefill 344.53 tok/s, decode 9.22 tok/s, 53,569 MiB of GTT), but the per-layer passes and their host syncs cost 35 to 42 ms per token before any expert work, so it can't reach the full speed. MTP is off in that mode.
+- In that mode, one 3,772-token prompt prefilled in a single pass picks a different token than llama.cpp at the 3rd step (a near-tie: the two candidates are 0.6 apart in log-probability in llama.cpp). Split into smaller passes, and with every expert in GPU memory, it matches. The cause isn't found yet.
+- One session at a time was tested (`--sessions 1`).
+- No audio or video input, though the model has them.
+
+## How it works
+
+- Engine (`src/engine.cpp`): with every expert resident, one graph per forward pass, built in a reused arena for decode so HIP graph replay applies. Full-attention layers write keys and values by position (`set_rows`); sliding-window layers attend over a 256-row ring with attention sinks. The router (sigmoid scores plus a bias, top 8, normalized) uses ggml's fused top-k path on HIP.
+- MTP: the NextN layer takes the token embedding and the trunk's last hidden row (`eh_proj` of both, normalized), runs one sliding-window attention layer and a dense FFN, and drafts the next token greedily. The next decode step evaluates the pending token and the draft in one 2-token pass and keeps the draft when it equals the sampled token.
+- Gufo runner (`src/runner.cpp`): continuation through Gufo's component cache (the full-attention rows by position; the rings and the last logits as private state), the tokenizer (`src/tokenizer.cpp`, byte-level BPE with the qwen2 pre-tokenizer) and the chat template (`src/chat_template.cpp`, a port of the model's Jinja template).
+
+## Tests
+
+`tests/run_cpu_tests.sh` runs every check that needs no GPU, inside the `gufo-runtime` container. It needs the GGUF's first shard (the other shards next to it), the mmproj, a llama.cpp checkout at `1f48d0c2d` with a CPU-only build of it (default options), a Gufo git checkout (for the tool-call scanner), the images that `tests/make_vision_images.py` writes, and the vendored ggml built by `tests/build_ggml_cpu.sh` with `GGML_CMAKE_ARGS=-DGGML_LLAMAFILE=ON`:
+
+```sh
+python3 tests/make_vision_images.py /tmp/img
+podman run --rm --network none --userns keep-id -v "$PWD":/ext -v /path/to/src:/src -v /path/to/model:/model:ro \
+  -v /tmp/img:/img:ro ghcr.io/gufo-org/toolboxes/gufo-runtime:0.41.0 sh -c 'cd /ext &&
+  GGML_CMAKE_ARGS=-DGGML_LLAMAFILE=ON tests/build_ggml_cpu.sh /tmp/ggml &&
+  tests/run_cpu_tests.sh /model/MiMo-V2.6-Flash-MOPD-BPW2.5-00001-of-00003.gguf \
+    /model/mmproj-MiMo-V2.6-Flash-MOPD-BF16.gguf /src/llama.cpp /src/llama.cpp/build-cpu /src/gufo /img /tmp/ggml/ggml/src'
+```
+
+What it checks:
+
+- Configuration: the 22 values the engine reads from the GGUF (sizes, per-layer KV heads, sliding-window and expert layers, RoPE bases, value scale, EOS) equal the original `config.json` (XiaomiMiMo/MiMo-V2.6-Flash-MOPD at `a4e75e0`), and the configuration reader refuses other architectures, other routing, misplaced attention sinks, missing experts, a missing output and an EOS outside the vocabulary.
+- Tokenizer: corpus lines and 6 files (code, Markdown, Chinese, Portuguese, whitespace runs) tokenize exactly like llama.cpp's `llama-tokenize`.
+- Chat template: 22 conversations (system prompts, multi-turn, reasoning history, thinking on and off, tools, images) render to the same text and tokens as llama.cpp's Jinja engine running the model's template.
+- Tool calls: calls rendered by the chat template scan back with Gufo's Qwen tool-call scanner into the same names and values, and the tool grammar spells them the same way.
+- Images: the image grid for 105,283 sizes, and the vision encoder against llama.cpp's `mtmd` on 6 synthetic images, with and without flash attention, on llama.cpp's ggml and on the vendored one (identical rows).
+
+`tests/make_config_expected.py`, `tests/make_tokenizer_refs.sh` and `tests/make_template_refs.sh` regenerate the references in `tests/data`.
+
+`tests/run_vision_gpu_check.sh` compares the vision encoder on HIP with llama.cpp's `mtmd` on HIP (a HIP llama.cpp build at the same commit, the container started with `/dev/kfd` and `/dev/dri`). The rows are identical.
+
+The engine itself needs the GPU. `proto/` has a standalone driver (`run.cpp`, built by `proto/CMakeLists.txt` against the vendored ggml with HIP) and the scripts I used to compare it, and Gufo with this extension, with llama.cpp:
+
+- `proto/ref.py` asks a llama.cpp server for a prompt's tokens and its 16 greedy tokens with top-5 log-probabilities.
+- `proto/compare.py` compares the driver's output with them.
+- `proto/gufo_check.py` sends the same prompt to Gufo's OpenAI-compatible API (temperature 0, `top_logprobs` 5) and compares the answer with them; it fails when the prompt's token count or the first token differs.
+
+## Licenses
+
+MIT (`LICENSE`). Vendored code: ggml and llama.cpp's unicode tables, both MIT (`third_party/*/LICENSE`). The vision encoder and image preprocessing (`src/vision*.cpp`) are ported from llama.cpp's `mtmd` (MIT, the ggml authors).
+
+`tests/data/chat_template.jinja` is a copy of the model's template from XiaomiMiMo/MiMo-V2.6-Flash-MOPD (`a4e75e0`), and `tests/data/hf-config-expected.txt` is derived from its `config.json`; the model's card gives its license as MIT, and so are the model weights.

@@ -14,7 +14,7 @@ T=$(cd "$(dirname "$0")" && pwd); E=$(dirname "$T")
 W=$(mktemp -d)
 $CXX -std=c++17 -O2 -o $W/image_embd $T/reference/image_embd.cpp -I$L/include -I$L/tools/mtmd -I$L/ggml/include \
   -L$LB/bin -lmtmd -lllama -lggml -lggml-base
-$CXX -std=c++20 -O2 -include $SDK/support/libstdcxx_noinline.hpp -o $W/check $T/vision_check.cpp $E/src/vision.cpp \
+$CXX -std=c++20 -O2 -DVISION_CHECK_GPU -include $SDK/support/libstdcxx_noinline.hpp -o $W/check $T/vision_check.cpp $E/src/vision.cpp \
   $E/src/vision_encoder.cpp -I$E/src -I$SDK/include -I$SDK/public-include -I$L/ggml/include \
   -L$LB/bin -lggml -lggml-hip -lggml-cpu -lggml-base -lpthread
 export LD_LIBRARY_PATH=$LB/bin

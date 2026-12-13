@@ -1,5 +1,6 @@
 // Standalone driver for the engine (no Gufo): prefill a token file, then greedy decode.
 // Usage: mimo_run MODEL.gguf TOKENS_FILE [--ctx N] [--ubatch N] [--cache-gib X] [--steps N] [--threads N] [--admit N]
+//          [--mtp N (drafted decode steps)] [--no-mtp 1] [--mtp-gguf FILE] [--profile N]
 // Prints "token ID: id=logprob ..." (top 5) per decode step for compare.py, timings on stderr.
 #include "../src/engine.hpp"
 
