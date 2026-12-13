@@ -25,6 +25,7 @@
 
 #include "chat_template.hpp"
 #include "engine.hpp"
+#include "probe.hpp"
 #include "provider_options.hpp"
 #include "tokenizer.hpp"
 #include "vision.hpp"
@@ -1007,6 +1008,14 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(const ext::TextRunnerOptions&
     auto tokenizer = Tokenizer::FromGguf(*reader, &tokenizer_error);
     if (!tokenizer)
       return fail("MiMo tokenizer: " + tokenizer_error);
+    // DecodeStep strides the engine's logits rows by the tokenizer's size: they must be the embedding's rows
+    std::string config_error;
+    const auto config = ReadConfig(GgufMetadata(*reader), &config_error);
+    if (!config)
+      return fail("MiMo-V2.6-Flash GGUF: " + config_error);
+    if (tokenizer->VocabSize() != static_cast<std::size_t>(config->n_vocab))
+      return fail("MiMo tokenizer has " + std::to_string(tokenizer->VocabSize()) + " tokens, the embedding " +
+                  std::to_string(config->n_vocab) + " rows");
     engine::Options engine_options;
     engine_options.model_path = options.model_path;
     engine_options.context = options.max_context ? static_cast<int>(options.max_context) : kDefaultContext;

@@ -98,25 +98,46 @@ int main(int argc, char** argv) {
                 cfg->n_nextn);
   }
 
+  // Each case must be refused for its own reason: `expect` is part of the error message.
   struct Case {
     const char* what;
+    const char* expect;
     std::function<void()> change;
   };
   const Case cases[] = {
-      {"another architecture", [&] { str["general.architecture"] = "mimo3"; }},
-      {"softmax routing", [&] { u32["mimo2.expert_gating_func"] = 1; }},
-      {"grouped routing", [&] { u32["mimo2.expert_group_count"] = 8; }},
-      {"sinks missing on a sliding-window layer", [&] { hide.insert("blk.1.attn_sinks.weight"); }},
-      {"sinks on a full-attention layer", [&] { add["blk.5.attn_sinks.weight"] = {64, 1, 1, 1}; }},
-      {"experts missing on a routed layer", [&] { hide.insert("blk.7.ffn_gate_exps.weight"); }},
-      {"no output", [&] { hide.insert("output.weight"); }},
-      {"EOS outside the vocabulary", [&] { u32["tokenizer.ggml.eos_token_id"] = 1u << 20; }},
+      {"another architecture", "architecture", [&] { str["general.architecture"] = "mimo3"; }},
+      {"softmax routing", "sigmoid", [&] { u32["mimo2.expert_gating_func"] = 1; }},
+      {"grouped routing", "grouped", [&] { u32["mimo2.expert_group_count"] = 8; }},
+      {"sinks missing on a sliding-window layer", "sinks", [&] { hide.insert("blk.1.attn_sinks.weight"); }},
+      {"sinks on a full-attention layer", "sinks", [&] { add["blk.5.attn_sinks.weight"] = {64, 1, 1, 1}; }},
+      {"experts missing on a routed layer", "feed-forward", [&] { hide.insert("blk.7.ffn_gate_exps.weight"); }},
+      {"no output", "output", [&] { hide.insert("output.weight"); }},
+      {"EOS outside the vocabulary", "EOS", [&] { u32["tokenizer.ggml.eos_token_id"] = 1u << 20; }},
+      // malformed files: values that used to index past the per-layer arrays, overflow, or wrap negative
+      {"nextn_predict_layers of 2^32 - 1", "nextn_predict_layers",
+       [&] { u32["mimo2.nextn_predict_layers"] = 0xFFFFFFFFu; }},
+      {"as many NextN layers as blocks", "nextn_predict_layers", [&] { u32["mimo2.nextn_predict_layers"] = 51; }},
+      {"head sizes whose product overflows 32 bits", "attn_qkv",
+       [&] { u32["mimo2.attention.head_count"] = 1u << 30; u32["mimo2.attention.key_length"] = 1u << 30; }},
+      {"more embedding rows than an int holds", "token embeddings",
+       [&] { add["token_embd.weight"] = {4096, 1ull << 31, 1, 1}; }},
+      {"no layer with routed experts", "routed experts",
+       [&] {
+         for (int l = 0; l < cfg->n_layer; ++l) {
+           const std::string b = "blk." + std::to_string(l) + ".";
+           hide.insert(b + "ffn_gate_inp.weight");
+           add[b + "ffn_up.weight"] = {4096, 16384, 1, 1};
+         }
+       }},
   };
   for (const auto& c : cases) {
     hide.clear(); add.clear(); u32.clear(); str.clear();
     c.change();
     if (ReadConfig(m, &error)) {
       std::printf("FAIL: accepted %s\n", c.what);
+      fail = 1;
+    } else if (error.find(c.expect) == std::string::npos) {
+      std::printf("FAIL: refused %s for another reason: %s\n", c.what, error.c_str());
       fail = 1;
     } else {
       std::printf("PASS: refuses %s (%s)\n", c.what, error.c_str());

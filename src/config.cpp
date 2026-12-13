@@ -1,5 +1,8 @@
 #include "config.hpp"
 
+#include <algorithm>
+#include <limits>
+
 namespace gufo::models::mimo_v26 {
 
 std::optional<Config> ReadConfig(const MetadataSource& m, std::string* error) {
@@ -45,7 +48,10 @@ std::optional<Config> ReadConfig(const MetadataSource& m, std::string* error) {
   f32("rope.freq_base_swa", c.rope_base_swa);
   if (!missing.empty())
     return fail("missing or invalid mimo2 metadata: " + missing);
-  c.n_nextn = static_cast<int>(m.u32(p + "nextn_predict_layers").value_or(0));
+  const std::uint32_t n_nextn = m.u32(p + "nextn_predict_layers").value_or(0);
+  if (n_nextn >= static_cast<std::uint32_t>(n_all))
+    return fail("nextn_predict_layers must be below block_count");
+  c.n_nextn = static_cast<int>(n_nextn);
   c.n_layer = n_all - c.n_nextn;
   if (const auto vs = m.f32(p + "attention.value_scale"); vs && *vs > 0)
     c.v_scale = *vs;
@@ -58,6 +64,11 @@ std::optional<Config> ReadConfig(const MetadataSource& m, std::string* error) {
   if (kv.size() != static_cast<std::size_t>(n_all) ||
       pat.size() != static_cast<std::size_t>(n_all))
     return fail("head_count_kv and sliding_window_pattern need one value per layer");
+  // products of metadata values in 64 bits: each factor may be up to 2^30
+  const auto qkv_rows = [&](std::int64_t kvh) {
+    return static_cast<std::uint64_t>(c.n_head) * static_cast<std::uint64_t>(c.head_k) +
+           static_cast<std::uint64_t>(kvh) * (static_cast<std::uint64_t>(c.head_k) + static_cast<std::uint64_t>(c.head_v));
+  };
   if (c.n_layer < 2 || c.n_head % 2 || c.n_rot > c.head_k ||
       c.n_expert_used > c.n_expert)
     return fail("inconsistent mimo2 dimensions");
@@ -68,10 +79,8 @@ std::optional<Config> ReadConfig(const MetadataSource& m, std::string* error) {
     c.swa.push_back(pat[l] != 0);
     const std::string b = "blk." + std::to_string(l) + ".";
     const auto qkv = m.tensor(b + "attn_qkv.weight");
-    const auto want = static_cast<std::uint64_t>(c.n_head * c.head_k +
-                                                 kv[l] * (c.head_k + c.head_v));
     if (qkv.size() < 2 || qkv[0] != static_cast<std::uint64_t>(c.n_embd) ||
-        qkv[1] != want)
+        qkv[1] != qkv_rows(kv[l]))
       return fail("layer " + std::to_string(l) +
                   ": missing or mismatched fused attn_qkv");
     if (c.swa.back() != !m.tensor(b + "attn_sinks.weight").empty())
@@ -89,9 +98,9 @@ std::optional<Config> ReadConfig(const MetadataSource& m, std::string* error) {
     const auto proj = m.tensor(b + "nextn.eh_proj.weight");
     const auto qkv = m.tensor(b + "attn_qkv.weight");
     const auto kvh = kv[c.n_layer];
-    if (proj.size() >= 2 && proj[0] == static_cast<std::uint64_t>(2 * c.n_embd) && kvh > 0 &&
+    if (proj.size() >= 2 && proj[0] == 2 * static_cast<std::uint64_t>(c.n_embd) && kvh > 0 &&
         c.n_head % kvh == 0 && qkv.size() >= 2 &&
-        qkv[1] == static_cast<std::uint64_t>(c.n_head * c.head_k + kvh * (c.head_k + c.head_v)) &&
+        qkv[1] == qkv_rows(kvh) &&
         !m.tensor(b + "ffn_up.weight").empty() && !m.tensor(b + "nextn.enorm.weight").empty() &&
         !m.tensor(b + "nextn.hnorm.weight").empty() &&
         (pat[c.n_layer] == 0 || !m.tensor(b + "attn_sinks.weight").empty())) {
@@ -100,8 +109,11 @@ std::optional<Config> ReadConfig(const MetadataSource& m, std::string* error) {
       c.mtp_swa = pat[c.n_layer] != 0;
     }
   }
+  if (std::find(c.moe.begin(), c.moe.end(), true) == c.moe.end())
+    return fail("no layer has routed experts");
   const auto embd = m.tensor("token_embd.weight");
   if (embd.size() < 2 || embd[0] != static_cast<std::uint64_t>(c.n_embd) ||
+      embd[1] == 0 || embd[1] > static_cast<std::uint64_t>(std::numeric_limits<int>::max()) ||
       m.tensor("output.weight").empty())
     return fail("missing or mismatched token embeddings or output");
   c.n_vocab = static_cast<int>(embd[1]);

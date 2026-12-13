@@ -8,7 +8,8 @@ SDK=/lib/gufo/sdk
 CXX=$(sed -n 's/.*"cxx" : "\(.*\)",*/\1/p' $SDK/sdk.json | head -1)
 T=$(cd "$(dirname "$0")" && pwd); E=$(dirname "$T")
 W=$(mktemp -d)
-$CXX -std=c++20 -O2 -o $W/check $T/config_check.cpp $E/src/config.cpp \
+# UBSan: a signed overflow in the configuration arithmetic must fail the check, not pass by chance
+$CXX -std=c++20 -O2 -fsanitize=undefined -fno-sanitize-recover=all -o $W/check $T/config_check.cpp $E/src/config.cpp \
   -I$E/src -I$L/ggml/include -L$LB/bin -lggml-base -Wl,-rpath,$LB/bin
 # shards of a split GGUF (NAME-00001-of-0000N.gguf) sit next to the first one
 case "$MODEL" in
