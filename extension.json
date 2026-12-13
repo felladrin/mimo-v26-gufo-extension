@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "name": "mimo_v26",
+  "version": "0.1.0",
+  "api_version": ">= 0.3.76",
+  "entry": "mimo_v26_register",
+  "registration_target": "gufo_mimo_v26",
+  "depends": [],
+  "platforms": [
+    "linux"
+  ],
+  "providers": [
+    {
+      "id": "mimo-v26",
+      "capability": "text_generation",
+      "keys": [
+        "gguf:mimo2"
+      ],
+      "model_ids": [
+        "MiMo-V2.6-Flash"
+      ],
+      "target": "gufo_mimo_v26_text",
+      "entry": "mimo_v26_provider_register"
+    }
+  ],
+  "options": [
+    {
+      "name": "--expert-cache-gib",
+      "type": "number",
+      "commands": [
+        "serve",
+        "bench",
+        "prompt",
+        "chat"
+      ],
+      "providers": [
+        "mimo-v26"
+      ],
+      "help": "GPU memory for routed experts, in GiB (default and 0: every expert, about 84.3 GiB on the BPW2.5 file)"
+    },
+    {
+      "name": "--prefill-ubatch",
+      "type": "integer",
+      "commands": [
+        "serve",
+        "bench",
+        "prompt",
+        "chat"
+      ],
+      "providers": [
+        "mimo-v26"
+      ],
+      "help": "Prompt tokens per prefill pass (default: 8192)"
+    }
+  ],
+  "targets": {
+    "gufo_mimo_v26": {
+      "requires": []
+    },
+    "gufo_mimo_v26_text": {
+      "requires": [
+        "hip"
+      ]
+    }
+  },
+  "licenses": [
+    "LICENSE",
+    "third_party/ggml/LICENSE",
+    "third_party/llama.cpp/LICENSE"
+  ]
+}
