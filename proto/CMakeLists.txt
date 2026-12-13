@@ -1,0 +1,12 @@
+# Standalone engine driver (no Gufo): builds the vendored ggml with HIP and links src/engine.cpp.
+cmake_minimum_required(VERSION 3.27)
+project(mimo_proto C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(GGML_HIP ON CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../third_party/ggml ggml)
+find_package(hip REQUIRED)
+add_executable(mimo_run run.cpp ../src/engine.cpp ../src/config.cpp)
+target_compile_definitions(mimo_run PRIVATE MIMO_STANDALONE=1)
+target_include_directories(mimo_run PRIVATE ../src)
+target_link_libraries(mimo_run PRIVATE ggml hip::host)
