@@ -26,6 +26,17 @@ std::vector<PromptPiece> RenderChat(const ext::ChatRequest& request,
 std::string JoinPieces(const std::vector<PromptPiece>& pieces);
 bool ThinkingOff(const ext::ChatRequest& request);
 
+// Output contract. Calls use the host's `qwen` dialect (runner ToolFormat()
+// kQwen): its scanner reads MiMo's compact spelling, and ToolGrammar() is that
+// spelling for ToolGrammarSyntax, so constrained calls match the template's
+// render_tool_calls:
+//   <tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>
+// Reasoning uses Gufo's default <think>/</think> tags. InitialOutput is the
+// runner's InitialOutputState: the prompt closed reasoning when thinking is
+// off; otherwise the model opens <think> itself.
+const sampling::JsonConstraint::ToolSyntax& ToolGrammar();
+ext::InitialOutputState InitialOutput(const ext::ChatRequest& request);
+
 inline constexpr std::string_view kThinkOpen = "<think>";
 inline constexpr std::string_view kThinkClose = "</think>";
 inline constexpr std::string_view kImStart = "<|im_start|>";

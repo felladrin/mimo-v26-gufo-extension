@@ -211,6 +211,29 @@ bool ThinkingOff(const ext::ChatRequest& request) {
   return request.reasoning.enabled.has_value() && !*request.reasoning.enabled;
 }
 
+const sampling::JsonConstraint::ToolSyntax& ToolGrammar() {
+  static const sampling::JsonConstraint::ToolSyntax syntax{
+      .open = "<tool_call>",
+      .name_prefix = "<function=",
+      .name_suffix = ">",
+      .close = "</function></tool_call>",
+      .tagged =
+          sampling::JsonConstraint::TaggedArguments{
+              .parameter_open = "<parameter=",
+              .raw_value_open = ">",
+              .typed_value_open = ">",
+              .value_close = "</parameter>",
+          },
+      .reasoning_header = true,
+  };
+  return syntax;
+}
+
+ext::InitialOutputState InitialOutput(const ext::ChatRequest& request) {
+  return ThinkingOff(request) ? ext::InitialOutputState::kTextAfterThought
+                              : ext::InitialOutputState::kAuto;
+}
+
 std::vector<PromptPiece> RenderChat(const ext::ChatRequest& request,
                                     bool add_generation_prompt) {
   Builder out;
