@@ -730,6 +730,22 @@ struct Step {
 
 static void plan_swa(Step& s) {
   const int W = g_cfg.n_swa;
+  if (s.T == 1) {
+    // decode: keys are [ring in slot order | new key | padding], so the graph keeps its shape from token
+    // to token (HIP graph replay). Ring slot r holds position p0 - W + ((r - p0) mod W); the slot of
+    // p0 - W (r == p0 mod W) has left the window.
+    s.qc = 1;
+    s.nchunk = 1;
+    s.lk = pad_to(W + 1, 256);
+    std::vector<ggml_fp16_t> m(s.lk, ggml_fp32_to_fp16(-INFINITY));
+    for (int r = 0; r < W; ++r) {
+      const int kp = s.p0 - W + ((r - s.p0 % W) % W + W) % W;
+      if (kp >= 0 && kp > s.p0 - W) m[r] = ggml_fp32_to_fp16(0.0f);
+    }
+    m[W] = ggml_fp32_to_fp16(0.0f);
+    ggml_backend_tensor_set(g_swa_mask, m.data(), 0, m.size() * sizeof(ggml_fp16_t));
+    return;
+  }
   s.qc = std::min(kSwaQ, s.T);
   s.nchunk = (s.T + s.qc - 1) / s.qc;
   s.lk = pad_to(s.qc + W, 256);
@@ -766,9 +782,12 @@ static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_t
   const float scale = 1.0f / sqrtf((float)Dk);
   ggml_tensor* o;
   if (!h.swa[l]) {
-    // write the new rows, then attend in query chunks over every position up to the chunk's end
-    g.expand(ggml_cpy(c, k, ggml_view_3d(c, L.kc, Dk, Hk, T, L.kc->nb[1], L.kc->nb[2], (size_t)s.p0 * L.kc->nb[2])));
-    g.expand(ggml_cpy(c, v, ggml_view_3d(c, L.vc, Dv, Hk, T, L.vc->nb[1], L.vc->nb[2], (size_t)s.p0 * L.vc->nb[2])));
+    // write the new rows (by index, so a decode graph keeps its shape), then attend in query chunks
+    // over every position up to the chunk's end
+    ggml_tensor* at = g.in(GGML_TYPE_I32, {T}, s.pos);
+    g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.kc, (int64_t)Dk * Hk, L.kc->ne[2]), ggml_reshape_2d(c, k, (int64_t)Dk * Hk, T), at));
+    g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.vc, (int64_t)Dv * Hk, L.vc->ne[2]),
+                           ggml_view_2d(c, qkv, (int64_t)Dv * Hk, T, qkv->nb[1], (size_t)(H + Hk) * Dk * es), at));
     o = nullptr;
     for (int a = 0; a < T; a += kFullQ) {
       const int n = std::min(kFullQ, T - a);
@@ -777,16 +796,46 @@ static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_t
       ggml_tensor* kv = ggml_view_3d(c, L.kc, Dk, nkv, Hk, L.kc->nb[2], L.kc->nb[1], 0);
       ggml_tensor* vv = ggml_view_3d(c, L.vc, Dv, nkv, Hk, L.vc->nb[2], L.vc->nb[1], 0);
       // causal mask: key j visible to query i iff j <= p0 + a + i
+      ggml_tensor* mask;
+      if (T == 1) {
+        std::vector<ggml_fp16_t> m(nkv, ggml_fp32_to_fp16(-INFINITY));
+        for (int j = 0; j <= s.p0; ++j) m[j] = ggml_fp32_to_fp16(0.0f);
+        mask = g.in(GGML_TYPE_F16, {nkv, 1}, m);
+      } else {
       ggml_tensor* kpos = ggml_arange(c, 0.0f, (float)nkv, 1.0f);
       ggml_tensor* qpos = ggml_arange(c, (float)(s.p0 + a), (float)(s.p0 + a + n), 1.0f);
       ggml_tensor* diff = ggml_sub(c, ggml_repeat_4d(c, ggml_reshape_2d(c, kpos, nkv, 1), nkv, n, 1, 1),
                                    ggml_reshape_2d(c, qpos, 1, n));
-      ggml_tensor* mask = ggml_cast(c, ggml_scale(c, ggml_step(c, diff), -1e30f), GGML_TYPE_F16);
+      mask = ggml_cast(c, ggml_scale(c, ggml_step(c, diff), -1e30f), GGML_TYPE_F16);
+      }
       ggml_tensor* oc = ggml_flash_attn_ext(c, qc, kv, vv, mask, scale, 0.0f, 0.0f);
       ggml_prec_set_acc(oc, GGML_PREC_F32);
       oc = ggml_reshape_2d(c, oc, Dv * H, n);
       o = o ? ggml_concat(c, o, oc, 1) : oc;
     }
+  } else if (T == 1) {
+    // decode: [ring in slot order | new row | zeros], mask from plan_swa, the new row written to slot p0 mod W
+    const int W = h.n_swa, lk = s.lk;
+    auto rows = [&](ggml_tensor* rc, ggml_tensor* nw, int D) {
+      ggml_tensor* a = ggml_concat(c, ggml_cast(c, rc, GGML_TYPE_F32), ggml_cont(c, nw), 2);
+      a = ggml_concat(c, a, ggml_fill(c, ggml_new_tensor_3d(c, GGML_TYPE_F32, D, Hk, lk - W - 1), 0.0f), 2);
+      return ggml_cast(c, a, GGML_TYPE_F16);  // [D, Hk, lk]
+    };
+    ggml_tensor* ka = rows(L.kc, k, Dk);
+    ggml_tensor* va = rows(L.vc, v, Dv);
+    ggml_tensor* kw = ggml_view_3d(c, ka, Dk, lk, Hk, ka->nb[2], ka->nb[1], 0);
+    ggml_tensor* vw = ggml_view_3d(c, va, Dv, lk, Hk, va->nb[2], va->nb[1], 0);
+    ggml_tensor* qp = ggml_permute(c, q, 0, 2, 1, 3);  // [Dk, 1, H]
+    ggml_tensor* mask = ggml_view_2d(c, g_swa_mask, lk, 1, (size_t)lk * 2, 0);
+    o = ggml_flash_attn_ext(c, qp, kw, vw, mask, scale, 0.0f, 0.0f);
+    ggml_flash_attn_ext_set_sinks(o, L.sinks);
+    ggml_prec_set_acc(o, GGML_PREC_F32);
+    o = ggml_reshape_2d(c, o, Dv * H, 1);
+    ggml_tensor* slot = g.in(GGML_TYPE_I32, {1}, std::vector<int32_t>{s.p0 % W});
+    g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.kc, (int64_t)Dk * Hk, W),
+                           ggml_view_2d(c, ka, (int64_t)Dk * Hk, 1, ka->nb[2], (size_t)W * ka->nb[2]), slot));
+    g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.vc, (int64_t)Dv * Hk, W),
+                           ggml_view_2d(c, va, (int64_t)Dv * Hk, 1, va->nb[2], (size_t)W * va->nb[2]), slot));
   } else {
     const int W = h.n_swa, qc = s.qc, nch = s.nchunk, lk = s.lk;
     const int N = (nch - 1) * qc + lk;  // rows of [ring | new | padding]
