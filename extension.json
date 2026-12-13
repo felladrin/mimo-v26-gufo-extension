@@ -65,6 +65,20 @@
         "mimo-v26"
       ],
       "help": "Draft one token per step with the model's first NextN (MTP) layer: 1 (default, every expert resident only) or 0"
+    },
+    {
+      "name": "--mtp-gguf",
+      "type": "path",
+      "commands": [
+        "serve",
+        "bench",
+        "prompt",
+        "chat"
+      ],
+      "providers": [
+        "mimo-v26"
+      ],
+      "help": "GGUF with the NextN (MTP) layer to draft with, e.g. mtp-MiMo-V2.6-Flash-MOPD-Q8_0.gguf (default: the model file's own copy)"
     }
   ],
   "targets": {

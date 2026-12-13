@@ -33,6 +33,7 @@ int main(int argc, char** argv) {
     else if (k == "--profile") profile = atoi(argv[i + 1]);
     else if (k == "--mtp") mtp_steps = atoi(argv[i + 1]);
     else if (k == "--no-mtp") o.mtp = atoi(argv[i + 1]) == 0;
+    else if (k == "--mtp-gguf") o.mtp_path = argv[i + 1];
     else { fprintf(stderr, "unknown option %s\n", k.c_str()); return 2; }
   }
   std::vector<int32_t> toks;

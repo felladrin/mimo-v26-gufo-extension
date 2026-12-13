@@ -24,6 +24,9 @@ struct Options {
   int admit_per_layer{4};   // decode misses admitted to the device slots per layer
   int cpu_threads{0};       // CPU expert threads (0: half the hardware threads)
   bool mtp{true};           // load the first NextN layer for one-token drafts (every expert resident only)
+  // A GGUF holding that NextN layer (llama.cpp's mtp-*.gguf sidecar). Measured 2026-12-13 on AesSedai's
+  // BPW2.5 file: its own Q6_K copy accepted 47 % of drafts, the Q8_0 sidecar's 69 % (driver, short prompt).
+  std::string mtp_path;
 };
 
 struct Info {

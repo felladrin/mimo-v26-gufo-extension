@@ -34,6 +34,11 @@ void ApplyProviderOptions(const ext::ParsedOptions& given,
       throw std::invalid_argument("--mtp-draft must be 0 or 1");
     options.mtp = *mtp == 1;
   }
+  if (const auto* path = ext::FindOption<std::string>(given, "--mtp-gguf")) {
+    if (path->empty())
+      throw std::invalid_argument("--mtp-gguf needs a file");
+    options.mtp_path = *path;
+  }
   if (const auto* ubatch =
           ext::FindOption<std::int64_t>(given, "--prefill-ubatch")) {
     if (*ubatch < 1 || *ubatch > 32768)

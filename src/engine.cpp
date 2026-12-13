@@ -88,7 +88,7 @@ static std::map<std::string, FileTensor> g_tensors;
 static std::vector<int> g_fds;
 static Config g_cfg;
 
-static void open_model(const std::string& first) {
+static void open_model(const std::string& first, const std::string& mtp_path) {
   std::vector<std::string> shards;
   gguf_context* first_meta = nullptr;
   std::smatch m;
@@ -140,8 +140,9 @@ static void open_model(const std::string& first) {
   gguf_free(first_meta);
   if (!cfg) die(error);
   g_cfg = *cfg;
-  // MIMO_MTP_FILE (experiment): take the NextN layer's tensors from another GGUF (the Q8_0 sidecar)
-  if (const char* mf = getenv("MIMO_MTP_FILE")) {
+  // the NextN layer's tensors from another GGUF (the sidecar), replacing the model file's copy
+  if (!mtp_path.empty()) {
+    const char* mf = mtp_path.c_str();
     ggml_context* meta = nullptr;
     gguf_context* g = gguf_init_from_file(mf, {true, &meta});
     if (!g) die(std::string("cannot read ") + mf);
@@ -1339,7 +1340,7 @@ void Load(const Options& o) {
   g_be = ggml_backend_cuda_init(0);
   if (!g_be) die("no HIP device");
   const double t = now_s();
-  open_model(o.model_path);
+  open_model(o.model_path, o.mtp ? o.mtp_path : std::string());
   g_mtp = o.mtp && g_cfg.mtp && (o.expert_cache_gib <= 0);
   load_weights();
   init_experts(o.expert_cache_gib);
