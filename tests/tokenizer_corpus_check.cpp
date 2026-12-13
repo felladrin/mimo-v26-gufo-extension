@@ -13,40 +13,9 @@
 #include <vector>
 
 #include "cases.hpp"
-#include "gguf.h"
-#include "tokenizer.hpp"
+#include "tokenizer_load.hpp"
 
 namespace mt = gufo::models::mimo_v26;
-
-static std::unique_ptr<mt::Tokenizer> Load(const char* path) {
-  gguf_init_params p = {true, nullptr};
-  gguf_context* g = gguf_init_from_file(path, p);
-  if (!g) { fprintf(stderr, "cannot read %s\n", path); std::exit(2); }
-  const auto key = [&](const char* k) {
-    const int64_t id = gguf_find_key(g, k);
-    if (id < 0) { fprintf(stderr, "missing %s\n", k); std::exit(2); }
-    return id;
-  };
-  if (std::string(gguf_get_val_str(g, key("tokenizer.ggml.pre"))) != "qwen2") {
-    fprintf(stderr, "pre-tokenizer is not qwen2\n"); std::exit(2);
-  }
-  std::vector<std::string> tokens, merges;
-  std::vector<std::int32_t> types;
-  const int64_t t = key("tokenizer.ggml.tokens");
-  for (size_t i = 0; i < gguf_get_arr_n(g, t); ++i) tokens.emplace_back(gguf_get_arr_str(g, t, i));
-  const int64_t m = key("tokenizer.ggml.merges");
-  for (size_t i = 0; i < gguf_get_arr_n(g, m); ++i) merges.emplace_back(gguf_get_arr_str(g, m, i));
-  const int64_t ty = key("tokenizer.ggml.token_type");
-  const auto* data = static_cast<const int32_t*>(gguf_get_arr_data(g, ty));
-  types.assign(data, data + gguf_get_arr_n(g, ty));
-  const auto eos = gguf_get_val_u32(g, key("tokenizer.ggml.eos_token_id"));
-  gguf_free(g);
-  std::string error;
-  auto tok = mt::Tokenizer::FromVocabulary(std::move(tokens), merges, types,
-                                           static_cast<std::int32_t>(eos), &error);
-  if (!tok) { fprintf(stderr, "tokenizer: %s\n", error.c_str()); std::exit(2); }
-  return tok;
-}
 
 static std::string Join(const std::vector<std::int32_t>& ids) {
   std::string s;
@@ -56,7 +25,7 @@ static std::string Join(const std::vector<std::int32_t>& ids) {
 
 int main(int argc, char** argv) {
   if (argc != 5) { fprintf(stderr, "usage: see source\n"); return 2; }
-  const auto tok = Load(argv[1]);
+  const auto tok = mimo_tests::LoadTokenizer(argv[1]);
   const bool special = std::string(argv[2]) == "special";
   const auto encode = [&](const std::string& text) {
     return special ? tok->EncodeWithSpecial(text) : tok->Encode(text);

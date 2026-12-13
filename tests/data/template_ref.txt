@@ -1,0 +1,184 @@
+### single_user
+<|im_start|>user
+What is the capital of France?<|im_end|><|im_start|>assistant
+
+### END
+### system_user
+<|im_start|>system
+You are a terse assistant. Answer in one word.<|im_end|><|im_start|>user
+Capital of Brazil?<|im_end|><|im_start|>assistant
+
+### END
+### developer_role
+<|im_start|>system
+Always answer in Portuguese.<|im_end|><|im_start|>user
+How are you?<|im_end|><|im_start|>assistant
+
+### END
+### empty_system
+<|im_start|>system
+<|im_end|><|im_start|>user
+Hi<|im_end|><|im_start|>assistant
+
+### END
+### empty_user
+<|im_start|>user
+<|im_end|><|im_start|>assistant
+
+### END
+### multi_turn
+<|im_start|>user
+Hello!<|im_end|><|im_start|>assistant
+<think></think>Hi! How can I help you today?<|im_end|><|im_start|>user
+Tell me a joke about compilers.<|im_end|><|im_start|>assistant
+
+### END
+### reasoning_history
+<|im_start|>user
+What is 17 * 23?<|im_end|><|im_start|>assistant
+<think>17 * 23 = 17 * 20 + 17 * 3 = 340 + 51 = 391.</think>391<|im_end|><|im_start|>user
+And 391 / 17?<|im_end|><|im_start|>assistant
+
+### END
+### multi_turn_mixed_reasoning
+<|im_start|>system
+Be brief.<|im_end|><|im_start|>user
+A<|im_end|><|im_start|>assistant
+<think>
+thinking with newlines
+
+</think>B<|im_end|><|im_start|>user
+C<|im_end|><|im_start|>assistant
+<think></think>
+
+D with leading newlines<|im_end|><|im_start|>user
+E<|im_end|><|im_start|>assistant
+
+### END
+### thinking_off
+<|im_start|>user
+Quick: 2+2?<|im_end|><|im_start|>assistant
+<think></think>
+### END
+### thinking_on_explicit
+<|im_start|>user
+Prove that sqrt(2) is irrational.<|im_end|><|im_start|>assistant
+
+### END
+### no_generation_prompt
+<|im_start|>user
+Hi<|im_end|><|im_start|>assistant
+<think>greet</think>Hello<|im_end|>
+### END
+### unicode_and_markup_text
+<|im_start|>user
+Olá, você! 你好 👨‍👩‍👧 <think>not a real think</think> <tool_call>x</tool_call> {"a": 1}
+
+  trailing  
+<|im_end|><|im_start|>assistant
+
+### END
+### tools_basic
+<|im_start|>system
+You are provided with the following tools:
+
+<tools>
+{"type": "function", "function": {"name": "get_weather", "description": "Get the current weather for a city.", "parameters": {"type": "object", "properties": {"city": {"type": "string", "description": "City name"}, "days": {"type": "integer", "minimum": 1, "maximum": 14}, "units": {"type": "string", "enum": ["celsius", "fahrenheit"]}}, "required": ["city"]}}}
+</tools><|im_end|><|im_start|>user
+Weather in Paris?<|im_end|><|im_start|>assistant
+
+### END
+### tools_with_system
+<|im_start|>system
+You are provided with the following tools:
+
+<tools>
+{"type": "function", "function": {"name": "get_weather", "description": "Get the current weather for a city.", "parameters": {"type": "object", "properties": {"city": {"type": "string", "description": "City name"}, "days": {"type": "integer", "minimum": 1, "maximum": 14}, "units": {"type": "string", "enum": ["celsius", "fahrenheit"]}}, "required": ["city"]}}}
+{"type": "function", "function": {"name": "search_files", "description": "Busca arquivos no projeto — 搜索文件 🔎 \"quoted\" back\\slash\nsecond line\ttab", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "number", "default": 1.0, "multipleOf": 0.5, "minimum": 0.001, "maximum": 100000.0, "exclusiveMaximum": 1e+16, "x-big": 12345678901234567890, "x-neg": 0, "x-negf": -0.0, "x-small": 0.0001, "x-tiny": 1.5e-07, "x-int-exp": 200.0}, "filters": {"type": "array", "items": {"type": "object", "properties": {"field": {"type": "string"}, "values": {"type": "array", "items": {}}}}}, "strict": {"type": "boolean"}, "nothing": {"type": "null"}}, "required": ["query"], "additionalProperties": false}}}
+</tools><|im_end|><|im_start|>system
+You can use tools.<|im_end|><|im_start|>user
+Find README<|im_end|><|im_start|>assistant
+
+### END
+### tool_call_roundtrip
+<|im_start|>system
+You are provided with the following tools:
+
+<tools>
+{"type": "function", "function": {"name": "get_weather", "description": "Get the current weather for a city.", "parameters": {"type": "object", "properties": {"city": {"type": "string", "description": "City name"}, "days": {"type": "integer", "minimum": 1, "maximum": 14}, "units": {"type": "string", "enum": ["celsius", "fahrenheit"]}}, "required": ["city"]}}}
+</tools><|im_end|><|im_start|>user
+Weather in São Paulo for 3 days?<|im_end|><|im_start|>assistant
+<think>Need the weather tool.</think><tool_call><function=get_weather><parameter=city>São Paulo</parameter><parameter=days>3</parameter></function></tool_call><|im_end|><|im_start|>tool
+{"temp": 24, "sky": "cloudy"}<|im_end|><|im_start|>assistant
+<think>Summarize.</think>It will be cloudy, around 24 °C.<|im_end|><|im_start|>user
+Thanks<|im_end|><|im_start|>assistant
+
+### END
+### tool_call_value_types
+<|im_start|>system
+You are provided with the following tools:
+
+<tools>
+{"type": "function", "function": {"name": "search_files", "description": "Busca arquivos no projeto — 搜索文件 🔎 \"quoted\" back\\slash\nsecond line\ttab", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "number", "default": 1.0, "multipleOf": 0.5, "minimum": 0.001, "maximum": 100000.0, "exclusiveMaximum": 1e+16, "x-big": 12345678901234567890, "x-neg": 0, "x-negf": -0.0, "x-small": 0.0001, "x-tiny": 1.5e-07, "x-int-exp": 200.0}, "filters": {"type": "array", "items": {"type": "object", "properties": {"field": {"type": "string"}, "values": {"type": "array", "items": {}}}}}, "strict": {"type": "boolean"}, "nothing": {"type": "null"}}, "required": ["query"], "additionalProperties": false}}}
+</tools><|im_end|><|im_start|>user
+search<|im_end|><|im_start|>assistant
+<think></think>Let me search.<tool_call><function=search_files><parameter=query>multi
+line "q" <b></parameter><parameter=limit>2.5</parameter><parameter=strict>true</parameter><parameter=nothing>null</parameter><parameter=filters>[{"field": "ext", "values": ["md", 1, 1.0, 0.001, false, {"k": "ü"}]}]</parameter><parameter=big>1e+16</parameter><parameter=neg>0</parameter><parameter=exp>100000.0</parameter><parameter=int>100</parameter></function></tool_call><|im_end|><|im_start|>tool
+[]<|im_end|><|im_start|>assistant
+
+### END
+### parallel_tool_calls
+<|im_start|>system
+You are provided with the following tools:
+
+<tools>
+{"type": "function", "function": {"name": "get_weather", "description": "Get the current weather for a city.", "parameters": {"type": "object", "properties": {"city": {"type": "string", "description": "City name"}, "days": {"type": "integer", "minimum": 1, "maximum": 14}, "units": {"type": "string", "enum": ["celsius", "fahrenheit"]}}, "required": ["city"]}}}
+</tools><|im_end|><|im_start|>user
+Paris and Rome<|im_end|><|im_start|>assistant
+<think></think><tool_call><function=get_weather><parameter=city>Paris</parameter></function></tool_call><tool_call><function=get_weather><parameter=city>Rome</parameter><parameter=units>celsius</parameter></function></tool_call><|im_end|><|im_start|>tool
+sunny<|im_end|><|im_start|>tool
+rain<|im_end|><|im_start|>assistant
+
+### END
+### tool_call_no_arguments
+<|im_start|>system
+You are provided with the following tools:
+
+<tools>
+{"type": "function", "function": {"name": "now", "description": "Current time", "parameters": {"type": "object", "properties": {}}}}
+</tools><|im_end|><|im_start|>user
+time?<|im_end|><|im_start|>assistant
+<think></think><tool_call><function=now></function></tool_call><|im_end|><|im_start|>tool
+12:00<|im_end|><|im_start|>assistant
+<think></think>
+### END
+### image_user
+<|im_start|>user
+<|vision_start|><|image_pad|><|vision_end|>What is in this image?<|im_end|><|im_start|>assistant
+
+### END
+### images_interleaved
+<|im_start|>user
+Compare <|vision_start|><|image_pad|><|vision_end|> with <|vision_start|><|image_pad|><|vision_end|>.<|im_end|><|im_start|>assistant
+<think></think>Both are cats.<|im_end|><|im_start|>user
+And this?<|vision_start|><|image_pad|><|vision_end|><|im_end|><|im_start|>assistant
+
+### END
+### image_only
+<|im_start|>system
+Describe images.<|im_end|><|im_start|>user
+<|vision_start|><|image_pad|><|vision_end|><|im_end|><|im_start|>assistant
+<think></think>
+### END
+### image_in_tool_result
+<|im_start|>system
+You are provided with the following tools:
+
+<tools>
+{"type": "function", "function": {"name": "get_weather", "description": "Get the current weather for a city.", "parameters": {"type": "object", "properties": {"city": {"type": "string", "description": "City name"}, "days": {"type": "integer", "minimum": 1, "maximum": 14}, "units": {"type": "string", "enum": ["celsius", "fahrenheit"]}}, "required": ["city"]}}}
+</tools><|im_end|><|im_start|>user
+radar?<|im_end|><|im_start|>assistant
+<think></think><tool_call><function=get_weather><parameter=city>Lisbon</parameter></function></tool_call><|im_end|><|im_start|>tool
+radar image: <|vision_start|><|image_pad|><|vision_end|><|im_end|><|im_start|>assistant
+
+### END
