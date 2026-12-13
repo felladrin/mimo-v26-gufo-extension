@@ -4,7 +4,9 @@ A [Gufo](https://gufo.blog) extension (id `mimo_v26`) that serves [MiMo-V2.6-Fla
 
 It reads the [AesSedai/MiMo-V2.6-Flash-MOPD-GGUF](https://huggingface.co/AesSedai/MiMo-V2.6-Flash-MOPD-GGUF) `BPW2.5` files (90.1 GiB, GGUF architecture `mimo2`), keeps every routed expert in GPU memory, and runs each forward pass as one ggml (HIP) graph. Decode drafts one token per step with the model's NextN (MTP) layer and checks it in the same pass as the next token.
 
-Status: 0.1.0, experimental. Text, images and tool calls. Tested only on Strix Halo (gfx1151) with Gufo 0.41.0.
+Status: 0.1.0, experimental. Text, images and tool calls. Maintainer: [@felladrin](https://github.com/felladrin).
+
+Supported: Linux on Strix Halo (gfx1151), with Gufo 0.41.0 (extension API 0.3.76), where every number below was measured. It also builds and passes its CPU checks on Gufo 0.42.0 (API 0.3.92), but prefill was 2.1 % slower there than on 0.41.0 in the same session (337.69 against 345.00 tok/s), so I serve it on 0.41.0.
 
 ## Numbers
 
@@ -122,6 +124,10 @@ The engine itself needs the GPU. `proto/` has a standalone driver (`run.cpp`, bu
 - `proto/ref.py` asks a llama.cpp server for a prompt's tokens and its 16 greedy tokens with top-5 log-probabilities.
 - `proto/compare.py` compares the driver's output with them.
 - `proto/gufo_check.py` sends the same prompt to Gufo's OpenAI-compatible API (temperature 0, `top_logprobs` 5) and compares the answer with them; it fails when the prompt's token count or the first token differs.
+
+## Releases
+
+- 0.1.0 (2026-12-13): first release.
 
 ## Licenses
 
