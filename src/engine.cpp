@@ -799,11 +799,16 @@ static void admit_init() {
 
 // MIMO_PROF_SKIP (profiling only; outputs are wrong): bit 1 skips the routed experts (router kept),
 // 2 the router too, 4 the whole attention block, 8 sliding-window flash attention only (projections kept),
-// 16 the LM head, 32 full-attention flash attention only.
+// 16 the LM head, 32 full-attention flash attention only. Only the standalone driver reads it (--profile sets it
+// per variant); in the extension an inherited variable must not corrupt what the server returns.
+#ifdef MIMO_STANDALONE
 static int prof_skip() {
   const char* e = getenv("MIMO_PROF_SKIP");
   return e ? atoi(e) : 0;
 }
+#else
+static constexpr int prof_skip() { return 0; }
+#endif
 
 // ---------------------------------------------------------------------------------------------
 // Layer pieces

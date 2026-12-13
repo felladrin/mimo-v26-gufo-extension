@@ -76,6 +76,13 @@ A session keeps every position of the 9 full-attention layers (23,040 bytes per 
 - One session at a time was tested (`--sessions 1`).
 - No audio or video input, though the model has them.
 
+## Diagnostics
+
+Two environment variables of the server process turn on diagnostics. Both are read once.
+
+- `MIMO_STATS`: every 50 decoded tokens (one token per pass, so with MTP off), log where the time went: attention and router, experts, experts on the CPU, admission waits, and the expert-cache hit rate.
+- `MIMO_ROUTE_DIR=DIR`: append every pass's routed experts to `DIR/routes.bin` (int32 records: first position, token count, layer, then 8 expert ids per token), for offline expert-cache simulations. Nothing caps the file: it grows by about 2 KB per decoded token and 48 MiB per 33,475-token prompt.
+
 ## How it works
 
 - Engine (`src/engine.cpp`): with every expert resident, one graph per forward pass, built in a reused arena for decode so HIP graph replay applies. Full-attention layers write keys and values by position (`set_rows`); sliding-window layers attend over a 256-row ring with attention sinks. The router (sigmoid scores plus a bias, top 8, normalized) uses ggml's fused top-k path on HIP.
