@@ -16,7 +16,7 @@ Same machine (Strix Halo, gfx1151, 128 GB), same GGUF, a 33,475-token prompt and
 | Gufo 0.41.0 + this extension | greedy | 344.81 | 27.50 |
 | llama.cpp Vulkan b13146, `-ngl 99 -fa on -b 2048 -ub 2048 -np 1 -c 65536 --mmproj` | temperature 0.8, top-k 40, top-p 0.95, min-p 0.05 | 270.83 | 24.30 |
 
-Both Gufo runs used `--mmproj`, the Q8_0 NextN layer (`--mtp-gguf`), `--context 65536`, `--prefill-ubatch 2048` and `--cache-ram-bytes 2147483648`. Peak GPU memory (GTT) was 97,524 MiB in the first one; llama.cpp's was 97,878 MiB.
+Both Gufo runs used `--mmproj`, the Q8_0 NextN layer (`--mtp-gguf`), `--context 65536`, `--prefill-ubatch 2048` and `--cache-ram-bytes 2147483648`. Peak GPU memory (GTT) was 97,524 MiB in the first one, and llama.cpp's 97,878 MiB. Since then the extension allocates its compute buffer at load for the deepest prefill pass the context allows (1.08 GiB at these settings), so its peak no longer depends on the prompt: 97,912 MiB, with the same speed (348.92 tok/s prefill, 27.52 tok/s greedy decode).
 
 Drafts are accepted 77 % to 97 % of the time with greedy sampling and 59 % to 93 % at temperature 0.8, depending on the text. Each accepted draft saves a decode step.
 
@@ -65,7 +65,7 @@ The container also needs `--ulimit memlock=-1:-1`.
 
 ### Memory
 
-With every expert in GPU memory, `--context 65536` and `--mmproj`, the process holds about 95 GiB of GTT (peak 97,524 MiB above), and the lowest free memory (MemAvailable) during the 33,475-token run was 22.3 GiB. So the kernel must let the GPU map that much: this machine boots with `amdgpu.gttsize=126976 ttm.pages_limit=32505856`. Don't run other large models next to it.
+With every expert in GPU memory, `--context 65536` and `--mmproj`, the process holds about 95.4 GiB of GTT from load on, and 97,912 MiB (95.6 GiB) at the peak, and the lowest free memory (MemAvailable) during the 33,475-token run was 20.8 GiB. So the kernel must let the GPU map that much: this machine boots with `amdgpu.gttsize=126976 ttm.pages_limit=32505856`. Don't run other large models next to it.
 
 A session keeps every position of the 9 full-attention layers (23,040 bytes per position, 1.41 GiB at 65,536 positions) and a 256-row ring for each of the 39 sliding-window layers (the window is 128).
 
@@ -73,7 +73,8 @@ A session keeps every position of the 9 full-attention layers (23,040 bytes per 
 
 - With fewer expert slots than experts (`--expert-cache-gib` below 84.3 on `BPW2.5`), decode runs layer by layer and computes the missed experts on the CPU from the memory-mapped GGUF. It works (40 GiB: prefill 344.53 tok/s, decode 9.22 tok/s, 53,569 MiB of GTT), but the per-layer passes and their host syncs cost 35 to 42 ms per token before any expert work, so it can't reach the full speed. MTP is off in that mode.
 - In that mode, one 3,772-token prompt prefilled in a single pass picks a different token than llama.cpp at the 3rd step (a near-tie: the two candidates are 0.6 apart in log-probability in llama.cpp). Split into smaller passes, and with every expert in GPU memory, it matches. The cause isn't found yet.
-- One session at a time was tested (`--sessions 1`).
+- One session at a time was tested with requests (`--sessions 1`). Gufo checks `--sessions` against the GPU memory left after load: with these settings it refuses more than 20 sessions. On a unified-memory machine that memory is also the system's RAM, so stay well under that number.
+- Draft acceptance drops when a request continues a prefix restored from the prompt cache after another conversation (61 % to 67 % against 79 % to 81 % on three 3,800-token prompts), because the NextN layer's window and last hidden row are not part of the cached state; it recovers after 128 new positions. Outputs stay the trunk's samples, but with greedy sampling a cached run can pick the other token of a near-tie (in one case at token 64: 0.05 apart). With `--mtp-draft 0`, cached and fresh runs give the same tokens.
 - No audio or video input, though the model has them.
 
 ## Diagnostics
