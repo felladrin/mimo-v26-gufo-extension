@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
   if (argc < 3) { fprintf(stderr, "usage: %s MODEL TOKENS [opts]\n", argv[0]); return 2; }
   E::Options o;
   o.model_path = argv[1];
-  int steps = 16;
+  int steps = 16, profile = 0;
   for (int i = 3; i + 1 < argc; i += 2) {
     std::string k = argv[i];
     if (k == "--ctx") o.context = atoi(argv[i + 1]);
@@ -30,6 +30,7 @@ int main(int argc, char** argv) {
     else if (k == "--steps") steps = atoi(argv[i + 1]);
     else if (k == "--threads") o.cpu_threads = atoi(argv[i + 1]);
     else if (k == "--admit") o.admit_per_layer = atoi(argv[i + 1]);
+    else if (k == "--profile") profile = atoi(argv[i + 1]);
     else { fprintf(stderr, "unknown option %s\n", k.c_str()); return 2; }
   }
   std::vector<int32_t> toks;
@@ -69,6 +70,17 @@ int main(int argc, char** argv) {
       td += now() - t1;
     }
     if (steps > 1) fprintf(stderr, "decode %d tokens in %.2f s = %.2f tok/s\n", steps - 1, td, (steps - 1) / td);
+    // --profile N: decode N tokens per MIMO_PROF_SKIP variant (outputs wrong by design), after 5 warmup tokens
+    for (const int v : {0, 1, 2, 4, 8, 32, 16, 0}) {
+      if (!profile) break;
+      setenv("MIMO_PROF_SKIP", std::to_string(v).c_str(), 1);
+      const int32_t tok = 785;
+      for (int w = 0; w < 5; ++w) (void)E::Forward(s, std::span<const int32_t>(&tok, 1), p++);
+      const double t1 = now();
+      for (int k = 0; k < profile; ++k) (void)E::Forward(s, std::span<const int32_t>(&tok, 1), p++);
+      fprintf(stderr, "profile skip=%d: %.2f ms/token\n", v, (now() - t1) * 1000.0 / profile);
+    }
+    unsetenv("MIMO_PROF_SKIP");
     E::DestroySession(s);
     E::Shutdown();
   } catch (const std::exception& e) {

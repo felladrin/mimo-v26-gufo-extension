@@ -722,6 +722,14 @@ static void admit_init() {
   g_adm_thread = std::thread(admit_worker);
 }
 
+// MIMO_PROF_SKIP (profiling only; outputs are wrong): bit 1 skips the routed experts (router kept),
+// 2 the router too, 4 the whole attention block, 8 sliding-window flash attention only (projections kept),
+// 16 the LM head, 32 full-attention flash attention only.
+static int prof_skip() {
+  const char* e = getenv("MIMO_PROF_SKIP");
+  return e ? atoi(e) : 0;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Layer pieces
 
@@ -773,7 +781,7 @@ static void plan_swa(Step& s) {
 }
 
 // Attention block of layer l over the step's tokens: returns ffn_inp = x + value_scale * attn.
-static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_tensor* pos) {
+static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_tensor* pos, bool no_fa = false) {
   const Config& h = g_cfg;
   Layer& L = g_layers[l];
   ggml_context* c = g.c;
@@ -797,7 +805,8 @@ static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_t
     g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.vc, (int64_t)Dv * Hk, L.vc->ne[2]),
                            ggml_view_2d(c, qkv, (int64_t)Dv * Hk, T, qkv->nb[1], (size_t)(H + Hk) * Dk * es), at));
     o = nullptr;
-    for (int a = 0; a < T; a += kFullQ) {
+    if (T == 1 && (prof_skip() & 32)) o = ggml_scale(c, ggml_cont(c, ggml_view_2d(c, qkv, (int64_t)Dv * H, 1, qkv->nb[1], 0)), 0.0f);
+    for (int a = 0; a < T && !o; a += kFullQ) {
       const int n = std::min(kFullQ, T - a);
       const int nkv = pad_to(s.p0 + a + n, 256);
       ggml_tensor* qc = ggml_permute(c, ggml_view_3d(c, q, Dk, H, n, q->nb[1], q->nb[2], (size_t)a * q->nb[2]), 0, 2, 1, 3);
@@ -821,6 +830,8 @@ static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_t
       oc = ggml_reshape_2d(c, oc, Dv * H, n);
       o = o ? ggml_concat(c, o, oc, 1) : oc;
     }
+  } else if (T == 1 && no_fa) {
+    o = ggml_scale(c, ggml_cont(c, ggml_view_2d(c, qkv, (int64_t)Dv * H, 1, qkv->nb[1], 0)), 0.0f);
   } else if (T == 1) {
     // decode: write the new row to slot p0 % R, then attend over the ring (mask from plan_swa)
     const int R = ring_rows();
@@ -899,14 +910,17 @@ static ggml_tensor* dense_ffn(G& g, int l, ggml_tensor* cur) {
 }
 
 // Router over tokens [t0, t0+tc) of `cur`: expert ids [8, tc] (contiguous) and weights [1, 8, tc].
-static void router(G& g, int l, ggml_tensor* cur, ggml_tensor** ids_out, ggml_tensor** w_out) {
+// `host_ids`: the ids are read on the host, so they are made contiguous; otherwise they stay the top-k view,
+// which keeps the pattern HIP fuses into one top-k MoE kernel.
+static void router(G& g, int l, ggml_tensor* cur, ggml_tensor** ids_out, ggml_tensor** w_out, bool host_ids) {
   const Config& h = g_cfg;
   Layer& L = g_layers[l];
   ggml_context* c = g.c;
   const int64_t tc = cur->ne[1];
   ggml_tensor* probs = ggml_sigmoid(c, ggml_mul_mat(c, L.gate_inp, cur));  // [256, tc]
   // top-k results are views of the full sort; make them contiguous before reading them on the host
-  ggml_tensor* ids = ggml_cont(c, ggml_argsort_top_k(c, ggml_add(c, probs, L.probs_b), h.n_expert_used));
+  ggml_tensor* ids = ggml_argsort_top_k(c, ggml_add(c, probs, L.probs_b), h.n_expert_used);
+  if (host_ids) ids = ggml_cont(c, ids);
   ggml_tensor* w = ggml_get_rows(c, ggml_reshape_3d(c, probs, 1, h.n_expert, tc), ids);  // [1, 8, tc]
   w = ggml_reshape_2d(c, w, h.n_expert_used, tc);
   w = ggml_div(c, w, ggml_clamp(c, ggml_sum_rows(c, w), 6.103515625e-5f, INFINITY));
@@ -996,13 +1010,18 @@ static std::vector<float> forward_resident(const Step& s, const std::vector<int3
       ggml_backend_tensor_set(g_x, r.rows, (size_t)r.first * g_x->nb[1], (size_t)r.count * h.n_embd * sizeof(float));
     x = cols(c, g_x, T);
   }
-  ggml_tensor* pos = g.in(GGML_TYPE_I32, {T}, s.pos);
+  const int skip = T == 1 ? prof_skip() : 0;
+  ggml_tensor* pos = (skip & 4) ? nullptr : g.in(GGML_TYPE_I32, {T}, s.pos);
   std::vector<std::pair<int, ggml_tensor*>> logged;  // (layer, ids chunk) when routes are logged
   for (int l = 0; l < h.n_layer; ++l) {
-    ggml_tensor* ffn_inp = attention(g, l, s, x, pos);
+    ggml_tensor* ffn_inp = (skip & 4) ? x : attention(g, l, s, x, pos, (skip & 8) != 0);
     ggml_tensor* cur = norm(c, ffn_inp, g_layers[l].ffn_norm);
     if (!h.moe[l]) {
       x = ggml_add(c, dense_ffn(g, l, cur), ffn_inp);
+      continue;
+    }
+    if (skip & 2) {
+      x = ggml_add(c, ggml_scale(c, cur, 0.0f), ffn_inp);
       continue;
     }
     ggml_tensor* y = nullptr;
@@ -1010,7 +1029,12 @@ static std::vector<float> forward_resident(const Step& s, const std::vector<int3
       const int tc = std::min(kRowChunk, T - t0);
       ggml_tensor* cc = ggml_view_2d(c, cur, h.n_embd, tc, cur->nb[1], (size_t)t0 * cur->nb[1]);
       ggml_tensor *ids, *w;
-      router(g, l, cc, &ids, &w);
+      router(g, l, cc, &ids, &w, route_file() != nullptr);
+      if (skip & 1) {
+        ggml_tensor* part = ggml_add(c, ggml_scale(c, cc, 0.0f), ggml_scale(c, ggml_sum(c, w), 0.0f));
+        y = y ? ggml_concat(c, y, part, 1) : part;
+        continue;
+      }
       if (route_file()) {
         ggml_set_output(ids);
         logged.push_back({l, ids});
@@ -1020,7 +1044,15 @@ static std::vector<float> forward_resident(const Step& s, const std::vector<int3
     }
     x = ggml_add(c, y, ffn_inp);
   }
-  ggml_tensor* lg = logits_of(g, ggml_view_2d(c, x, h.n_embd, 1, x->nb[1], (size_t)(T - 1) * x->nb[1]));
+  ggml_tensor* last = ggml_view_2d(c, x, h.n_embd, 1, x->nb[1], (size_t)(T - 1) * x->nb[1]);
+  if (skip & 16) {
+    ggml_tensor* lg0 = ggml_scale(c, ggml_repeat_4d(c, ggml_sum(c, last), h.n_vocab, 1, 1, 1), 0.0f);
+    ggml_set_output(lg0);
+    g.expand(lg0);
+    run(g);
+    return read_logits(lg0);
+  }
+  ggml_tensor* lg = logits_of(g, last);
   for (auto& [l, ids] : logged) g.expand(ids);
   run(g);
   for (size_t i = 0; i < logged.size();) {
@@ -1076,7 +1108,7 @@ static std::vector<float> forward_layers(const Step& s, const std::vector<int32_
         for (int a = 0; a < T; a += kRowChunk) {
           const int tc = std::min(kRowChunk, T - a);
           ggml_tensor *ids, *w;
-          router(g, l, ggml_view_2d(c, cur, h.n_embd, tc, cur->nb[1], (size_t)a * cur->nb[1]), &ids, &w);
+          router(g, l, ggml_view_2d(c, cur, h.n_embd, tc, cur->nb[1], (size_t)a * cur->nb[1]), &ids, &w, true);
           g.expand(ggml_cpy(c, w, ggml_view_3d(c, g_w, 1, h.n_expert_used, tc, g_w->nb[1], g_w->nb[2], (size_t)a * g_w->nb[2])));
           ggml_set_output(ids);
           g.expand(ids);
