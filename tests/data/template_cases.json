@@ -1,0 +1,783 @@
+[
+ {
+  "name": "single_user",
+  "messages": [
+   {
+    "role": "user",
+    "content": "What is the capital of France?"
+   }
+  ]
+ },
+ {
+  "name": "system_user",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a terse assistant. Answer in one word."
+   },
+   {
+    "role": "user",
+    "content": "Capital of Brazil?"
+   }
+  ]
+ },
+ {
+  "name": "developer_role",
+  "messages": [
+   {
+    "role": "developer",
+    "content": "Always answer in Portuguese."
+   },
+   {
+    "role": "user",
+    "content": "How are you?"
+   }
+  ]
+ },
+ {
+  "name": "empty_system",
+  "messages": [
+   {
+    "role": "system",
+    "content": ""
+   },
+   {
+    "role": "user",
+    "content": "Hi"
+   }
+  ]
+ },
+ {
+  "name": "empty_user",
+  "messages": [
+   {
+    "role": "user",
+    "content": ""
+   }
+  ]
+ },
+ {
+  "name": "multi_turn",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hello!"
+   },
+   {
+    "role": "assistant",
+    "content": "Hi! How can I help you today?"
+   },
+   {
+    "role": "user",
+    "content": "Tell me a joke about compilers."
+   }
+  ]
+ },
+ {
+  "name": "reasoning_history",
+  "messages": [
+   {
+    "role": "user",
+    "content": "What is 17 * 23?"
+   },
+   {
+    "role": "assistant",
+    "content": "391",
+    "reasoning_content": "17 * 23 = 17 * 20 + 17 * 3 = 340 + 51 = 391."
+   },
+   {
+    "role": "user",
+    "content": "And 391 / 17?"
+   }
+  ]
+ },
+ {
+  "name": "multi_turn_mixed_reasoning",
+  "messages": [
+   {
+    "role": "system",
+    "content": "Be brief."
+   },
+   {
+    "role": "user",
+    "content": "A"
+   },
+   {
+    "role": "assistant",
+    "content": "B",
+    "reasoning_content": "\nthinking with newlines\n\n"
+   },
+   {
+    "role": "user",
+    "content": "C"
+   },
+   {
+    "role": "assistant",
+    "content": "\n\nD with leading newlines"
+   },
+   {
+    "role": "user",
+    "content": "E"
+   }
+  ]
+ },
+ {
+  "name": "thinking_off",
+  "enable_thinking": false,
+  "messages": [
+   {
+    "role": "user",
+    "content": "Quick: 2+2?"
+   }
+  ]
+ },
+ {
+  "name": "thinking_on_explicit",
+  "enable_thinking": true,
+  "messages": [
+   {
+    "role": "user",
+    "content": "Prove that sqrt(2) is irrational."
+   }
+  ]
+ },
+ {
+  "name": "no_generation_prompt",
+  "add_generation_prompt": false,
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hi"
+   },
+   {
+    "role": "assistant",
+    "content": "Hello",
+    "reasoning_content": "greet"
+   }
+  ]
+ },
+ {
+  "name": "unicode_and_markup_text",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Olá, você! 你好 👨‍👩‍👧 <think>not a real think</think> <tool_call>x</tool_call> {\"a\": 1}\n\n  trailing  \n"
+   }
+  ]
+ },
+ {
+  "name": "tools_basic",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "Get the current weather for a city.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string",
+        "description": "City name"
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 14
+       },
+       "units": {
+        "type": "string",
+        "enum": [
+         "celsius",
+         "fahrenheit"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "user",
+    "content": "Weather in Paris?"
+   }
+  ]
+ },
+ {
+  "name": "tools_with_system",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "Get the current weather for a city.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string",
+        "description": "City name"
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 14
+       },
+       "units": {
+        "type": "string",
+        "enum": [
+         "celsius",
+         "fahrenheit"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search_files",
+     "description": "Busca arquivos no projeto — 搜索文件 🔎 \"quoted\" back\\slash\nsecond line\ttab",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "number",
+        "default": 1.0,
+        "multipleOf": 0.5,
+        "minimum": 1e-3,
+        "maximum": 1e5,
+        "exclusiveMaximum": 1E+16,
+        "x-big": 12345678901234567890,
+        "x-neg": -0,
+        "x-negf": -0.0,
+        "x-small": 0.0001,
+        "x-tiny": 1.5e-07,
+        "x-int-exp": 2e2
+       },
+       "filters": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "field": {
+           "type": "string"
+          },
+          "values": {
+           "type": "array",
+           "items": {}
+          }
+         }
+        }
+       },
+       "strict": {
+        "type": "boolean"
+       },
+       "nothing": {
+        "type": "null"
+       }
+      },
+      "required": [
+       "query"
+      ],
+      "additionalProperties": false
+     }
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "system",
+    "content": "You can use tools."
+   },
+   {
+    "role": "user",
+    "content": "Find README"
+   }
+  ]
+ },
+ {
+  "name": "tool_call_roundtrip",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "Get the current weather for a city.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string",
+        "description": "City name"
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 14
+       },
+       "units": {
+        "type": "string",
+        "enum": [
+         "celsius",
+         "fahrenheit"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "user",
+    "content": "Weather in São Paulo for 3 days?"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "reasoning_content": "Need the weather tool.",
+    "tool_calls": [
+     {
+      "id": "call_1",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": {
+        "city": "São Paulo",
+        "days": 3
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "call_1",
+    "content": "{\"temp\": 24, \"sky\": \"cloudy\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "It will be cloudy, around 24 °C.",
+    "reasoning_content": "Summarize."
+   },
+   {
+    "role": "user",
+    "content": "Thanks"
+   }
+  ]
+ },
+ {
+  "name": "tool_call_value_types",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "search_files",
+     "description": "Busca arquivos no projeto — 搜索文件 🔎 \"quoted\" back\\slash\nsecond line\ttab",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "number",
+        "default": 1.0,
+        "multipleOf": 0.5,
+        "minimum": 1e-3,
+        "maximum": 1e5,
+        "exclusiveMaximum": 1E+16,
+        "x-big": 12345678901234567890,
+        "x-neg": -0,
+        "x-negf": -0.0,
+        "x-small": 0.0001,
+        "x-tiny": 1.5e-07,
+        "x-int-exp": 2e2
+       },
+       "filters": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "field": {
+           "type": "string"
+          },
+          "values": {
+           "type": "array",
+           "items": {}
+          }
+         }
+        }
+       },
+       "strict": {
+        "type": "boolean"
+       },
+       "nothing": {
+        "type": "null"
+       }
+      },
+      "required": [
+       "query"
+      ],
+      "additionalProperties": false
+     }
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "user",
+    "content": "search"
+   },
+   {
+    "role": "assistant",
+    "content": "Let me search.",
+    "tool_calls": [
+     {
+      "id": "c1",
+      "type": "function",
+      "function": {
+       "name": "search_files",
+       "arguments": {
+        "query": "multi\nline \"q\" <b>",
+        "limit": 2.50,
+        "strict": true,
+        "nothing": null,
+        "filters": [
+         {
+          "field": "ext",
+          "values": [
+           "md",
+           1,
+           1.0,
+           0.001,
+           false,
+           {
+            "k": "ü"
+           }
+          ]
+         }
+        ],
+        "big": 1e16,
+        "neg": -0,
+        "exp": 1E5,
+        "int": 100
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "[]"
+   }
+  ]
+ },
+ {
+  "name": "parallel_tool_calls",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "Get the current weather for a city.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string",
+        "description": "City name"
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 14
+       },
+       "units": {
+        "type": "string",
+        "enum": [
+         "celsius",
+         "fahrenheit"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "user",
+    "content": "Paris and Rome"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "id": "a",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": {
+        "city": "Paris"
+       }
+      }
+     },
+     {
+      "id": "b",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": {
+        "city": "Rome",
+        "units": "celsius"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "a",
+    "content": "sunny"
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "b",
+    "content": "rain"
+   }
+  ]
+ },
+ {
+  "name": "tool_call_no_arguments",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "now",
+     "description": "Current time",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "user",
+    "content": "time?"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "id": "t",
+      "type": "function",
+      "function": {
+       "name": "now",
+       "arguments": {}
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "12:00"
+   }
+  ],
+  "enable_thinking": false
+ },
+ {
+  "name": "image_user",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,AAAA"
+      }
+     },
+     {
+      "type": "text",
+      "text": "What is in this image?"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "images_interleaved",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "Compare "
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,AAAA"
+      }
+     },
+     {
+      "type": "text",
+      "text": " with "
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,AAAA"
+      }
+     },
+     {
+      "type": "text",
+      "text": "."
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "Both are cats."
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "And this?"
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,AAAA"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "image_only",
+  "enable_thinking": false,
+  "messages": [
+   {
+    "role": "system",
+    "content": [
+     {
+      "type": "text",
+      "text": "Describe images."
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,AAAA"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "image_in_tool_result",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "Get the current weather for a city.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string",
+        "description": "City name"
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 14
+       },
+       "units": {
+        "type": "string",
+        "enum": [
+         "celsius",
+         "fahrenheit"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   }
+  ],
+  "messages": [
+   {
+    "role": "user",
+    "content": "radar?"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "id": "r",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": {
+        "city": "Lisbon"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "text",
+      "text": "radar image: "
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,AAAA"
+      }
+     }
+    ]
+   }
+  ]
+ }
+]
