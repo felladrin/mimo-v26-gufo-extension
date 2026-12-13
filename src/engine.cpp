@@ -140,6 +140,31 @@ static void open_model(const std::string& first) {
   gguf_free(first_meta);
   if (!cfg) die(error);
   g_cfg = *cfg;
+  // MIMO_MTP_FILE (experiment): take the NextN layer's tensors from another GGUF (the Q8_0 sidecar)
+  if (const char* mf = getenv("MIMO_MTP_FILE")) {
+    ggml_context* meta = nullptr;
+    gguf_context* g = gguf_init_from_file(mf, {true, &meta});
+    if (!g) die(std::string("cannot read ") + mf);
+    const int fd = open(mf, O_RDONLY);
+    if (fd < 0) die(std::string("cannot open ") + mf);
+    g_fds.push_back(fd);
+    const std::string pre = "blk." + std::to_string(g_cfg.n_layer) + ".";
+    for (int64_t i = 0; i < gguf_get_n_tensors(g); ++i) {
+      const char* name = gguf_get_tensor_name(g, i);
+      if (std::string(name).rfind(pre, 0) != 0) continue;
+      ggml_tensor* t = ggml_get_tensor(meta, name);
+      FileTensor f;
+      f.file = (int)g_fds.size() - 1;
+      f.offset = gguf_get_data_offset(g) + gguf_get_tensor_offset(g, i);
+      f.bytes = gguf_get_tensor_size(g, i);
+      f.type = gguf_get_tensor_type(g, i);
+      for (int d = 0; d < 4; ++d) f.ne[d] = t->ne[d];
+      g_tensors[name] = f;
+    }
+    gguf_free(g);
+    ggml_free(meta);
+    fprintf(stderr, "mimo-v26: NextN layer from %s\n", mf);
+  }
 }
 
 static const FileTensor& ft(const std::string& name) {

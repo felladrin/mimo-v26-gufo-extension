@@ -606,6 +606,8 @@ public:
                 .incremental_prefill = true,
                 .final_token_advance_required = false,
                 .incremental_text_is_exact = true,
+                // MTP: DecodeStep emits one or two tokens per verification pass
+                .multi_token_decode = engine::HasMtp(),
                 .prefix_reuse = true,
             },
         .sampling_defaults = sampling_defaults_,
@@ -814,6 +816,15 @@ public:
       return step;
     auto& slot = RequireState(state).slot();
     const std::size_t vocab = tokenizer_->VocabSize();
+    // The host accepts the emitted tokens into `sampler` after the step; a second token in the same step is
+    // sampled from a copy that has accepted the first, and the copy's RNG state goes back to `sampler`
+    // (as Gufo's DSpark runner does).
+    sampling::SamplerState local = sampler;
+    struct RngBack {
+      sampling::SamplerState& to;
+      sampling::SamplerState& from;
+      ~RngBack() { to.SetRngState(from.rng_state()); }
+    } rng_back{sampler, local};
     const auto emit = [&](std::int32_t token, const float* logits) {
       auto lp = sampling::CollectLogprobs({logits, vocab}, static_cast<ext::TextRunnerToken>(token),
                                           sampler.config().logprobs);
@@ -826,10 +837,11 @@ public:
                                  .token = static_cast<ext::TextRunnerToken>(token),
                                  .piece = tokenizer_->Piece(token),
                                  .logprobs = std::move(lp)});
+      local.Accept(static_cast<sampling::TokenId>(token));
       return step.selections.size() >= max_tokens;
     };
     const auto sample = [&](const float* logits) {
-      return static_cast<std::int32_t>(sampler.Sample(std::span<const float>(logits, vocab)));
+      return static_cast<std::int32_t>(local.Sample(std::span<const float>(logits, vocab)));
     };
     if (!slot.mtp_pending) {
       if (slot.position >= context_)
@@ -879,12 +891,17 @@ public:
     const std::int32_t t = sample(l1);
     if (t == d) {
       ++step.draft_accepted_tokens;
-      slot.position += 2;
       slot.mtp_pending.reset();
+      if (emit(t, l1) || step.stop) {
+        // an accepted stop token is not emitted, so it is not part of the history either
+        slot.position += step.stop ? 1 : 2;
+        slot.logits.assign(step.stop ? l1 : l2, (step.stop ? l1 : l2) + vocab);
+        engine::SaveHidden(slot.session, step.stop ? 0 : 1);
+        return step;
+      }
+      slot.position += 2;
       slot.logits.assign(l2, l2 + vocab);
       engine::SaveHidden(slot.session, 1);
-      if (emit(t, l1) || step.stop)
-        return step;
       const std::int32_t b = sample(l2);
       emit(b, l2);
       if (step.stop)
