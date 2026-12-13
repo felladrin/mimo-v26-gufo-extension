@@ -560,7 +560,7 @@ public:
     id << "tokenizer=qwen2-bpe-nfc-v1\n"
        << "chat_template=mimo-v26-v1\n"
        << "state_abi=" << kStateAbi << '\n'
-       << "payload_layout=mimo-v26-full-kv-f16-swa-ring128-f16-v1\n"
+       << "payload_layout=mimo-v26-full-kv-f16-swa-ring256-f16-v1\n"
        << "context_tokens=" << context_ << '\n'
        << "prefill_ubatch=" << engine::GetInfo().ubatch << '\n';
     const auto canonical = id.str();

@@ -563,7 +563,7 @@ static void init_acts() {
   g_cur = ggml_new_tensor_2d(c, GGML_TYPE_F32, h.n_embd, g_tmax);
   g_w = ggml_new_tensor_3d(c, GGML_TYPE_F32, 1, h.n_expert_used, g_tmax);
   // largest mask: Lk <= pad256(kSwaQ + window) rows per query, queries padded to kSwaQ
-  const int64_t lk_max = pad_to(kSwaQ + h.n_swa, 256);
+  const int64_t lk_max = std::max(pad_to(kSwaQ + h.n_swa, 256), pad_to(h.n_swa + 1, 256));
   g_swa_mask = ggml_new_tensor_1d(c, GGML_TYPE_F16, lk_max * pad_to(g_tmax, kSwaQ));
   ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(c, g_be);
   if (!buf) die("cannot allocate activations");
@@ -732,21 +732,25 @@ struct Step {
   int qc = 0, nchunk = 0, lk = 0;
 };
 
+// Sliding-window rings hold ring_rows() positions (position p in slot p % kRing): the window plus room, a
+// multiple of 256 so decode attends over the ring itself (flash attention's KV stride).
+static int ring_rows() { return pad_to(g_cfg.n_swa + 1, 256); }
+
 static void plan_swa(Step& s) {
   const int W = g_cfg.n_swa;
   if (s.T == 1) {
-    // decode: keys are [ring in slot order | new key | padding], so the graph keeps its shape from token
-    // to token (HIP graph replay). Ring slot r holds position p0 - W + ((r - p0) mod W); the slot of
-    // p0 - W (r == p0 mod W) has left the window.
+    // decode: the new key goes to slot p0 % R first, then the query attends over the whole ring, so
+    // the graph keeps its shape from token to token (HIP graph replay). Slot r holds position
+    // p0 - ((p0 - r) mod R): visible when it is not negative and within the window.
+    const int R = ring_rows();
     s.qc = 1;
     s.nchunk = 1;
-    s.lk = pad_to(W + 1, 256);
-    std::vector<ggml_fp16_t> m(s.lk, ggml_fp32_to_fp16(-INFINITY));
-    for (int r = 0; r < W; ++r) {
-      const int kp = s.p0 - W + ((r - s.p0 % W) % W + W) % W;
-      if (kp >= 0 && kp > s.p0 - W) m[r] = ggml_fp32_to_fp16(0.0f);
+    s.lk = R;
+    std::vector<ggml_fp16_t> m(R, ggml_fp32_to_fp16(-INFINITY));
+    for (int r = 0; r < R; ++r) {
+      const int back = ((s.p0 - r) % R + R) % R;
+      if (back < W && s.p0 - back >= 0) m[r] = ggml_fp32_to_fp16(0.0f);
     }
-    m[W] = ggml_fp32_to_fp16(0.0f);
     ggml_backend_tensor_set(g_swa_mask, m.data(), 0, m.size() * sizeof(ggml_fp16_t));
     return;
   }
@@ -818,37 +822,32 @@ static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_t
       o = o ? ggml_concat(c, o, oc, 1) : oc;
     }
   } else if (T == 1) {
-    // decode: [ring in slot order | new row | zeros], mask from plan_swa, the new row written to slot p0 mod W
-    const int W = h.n_swa, lk = s.lk;
-    auto rows = [&](ggml_tensor* rc, ggml_tensor* nw, int D) {
-      ggml_tensor* a = ggml_concat(c, ggml_cast(c, rc, GGML_TYPE_F32), ggml_cont(c, nw), 2);
-      a = ggml_concat(c, a, ggml_fill(c, ggml_new_tensor_3d(c, GGML_TYPE_F32, D, Hk, lk - W - 1), 0.0f), 2);
-      return ggml_cast(c, a, GGML_TYPE_F16);  // [D, Hk, lk]
-    };
-    ggml_tensor* ka = rows(L.kc, k, Dk);
-    ggml_tensor* va = rows(L.vc, v, Dv);
-    ggml_tensor* kw = ggml_view_3d(c, ka, Dk, lk, Hk, ka->nb[2], ka->nb[1], 0);
-    ggml_tensor* vw = ggml_view_3d(c, va, Dv, lk, Hk, va->nb[2], va->nb[1], 0);
+    // decode: write the new row to slot p0 % R, then attend over the ring (mask from plan_swa)
+    const int R = ring_rows();
+    ggml_tensor* slot = g.in(GGML_TYPE_I32, {1}, std::vector<int32_t>{s.p0 % R});
+    g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.kc, (int64_t)Dk * Hk, R), ggml_reshape_2d(c, k, (int64_t)Dk * Hk, 1), slot));
+    g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.vc, (int64_t)Dv * Hk, R),
+                           ggml_view_2d(c, qkv, (int64_t)Dv * Hk, 1, qkv->nb[1], (size_t)(H + Hk) * Dk * es), slot));
+    ggml_tensor* kw = ggml_view_3d(c, L.kc, Dk, R, Hk, L.kc->nb[2], L.kc->nb[1], 0);
+    ggml_tensor* vw = ggml_view_3d(c, L.vc, Dv, R, Hk, L.vc->nb[2], L.vc->nb[1], 0);
     ggml_tensor* qp = ggml_permute(c, q, 0, 2, 1, 3);  // [Dk, 1, H]
-    ggml_tensor* mask = ggml_view_2d(c, g_swa_mask, lk, 1, (size_t)lk * 2, 0);
+    ggml_tensor* mask = ggml_view_2d(c, g_swa_mask, R, 1, (size_t)R * 2, 0);
     o = ggml_flash_attn_ext(c, qp, kw, vw, mask, scale, 0.0f, 0.0f);
     ggml_flash_attn_ext_set_sinks(o, L.sinks);
     ggml_prec_set_acc(o, GGML_PREC_F32);
     o = ggml_reshape_2d(c, o, Dv * H, 1);
-    ggml_tensor* slot = g.in(GGML_TYPE_I32, {1}, std::vector<int32_t>{s.p0 % W});
-    g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.kc, (int64_t)Dk * Hk, W),
-                           ggml_view_2d(c, ka, (int64_t)Dk * Hk, 1, ka->nb[2], (size_t)W * ka->nb[2]), slot));
-    g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.vc, (int64_t)Dv * Hk, W),
-                           ggml_view_2d(c, va, (int64_t)Dv * Hk, 1, va->nb[2], (size_t)W * va->nb[2]), slot));
   } else {
     const int W = h.n_swa, qc = s.qc, nch = s.nchunk, lk = s.lk;
     const int N = (nch - 1) * qc + lk;  // rows of [ring | new | padding]
-    const int s0 = s.p0 % W;
-    // the ring in position order (positions p0-W .. p0-1)
+    const int R = ring_rows();
+    const int s0 = ((s.p0 - W) % R + R) % R;  // slot of position p0 - W
+    const int w1 = std::min(W, R - s0);
+    // the window in position order (positions p0-W .. p0-1)
     auto ring = [&](ggml_tensor* rc, int D) {
-      ggml_tensor* a = ggml_view_3d(c, rc, D, Hk, W - s0, rc->nb[1], rc->nb[2], (size_t)s0 * rc->nb[2]);
+      ggml_tensor* a = ggml_view_3d(c, rc, D, Hk, w1, rc->nb[1], rc->nb[2], (size_t)s0 * rc->nb[2]);
       ggml_tensor* r = ggml_cast(c, a, GGML_TYPE_F32);
-      if (s0) r = ggml_concat(c, r, ggml_cast(c, ggml_view_3d(c, rc, D, Hk, s0, rc->nb[1], rc->nb[2], 0), GGML_TYPE_F32), 2);
+      if (w1 < W)
+        r = ggml_concat(c, r, ggml_cast(c, ggml_view_3d(c, rc, D, Hk, W - w1, rc->nb[1], rc->nb[2], 0), GGML_TYPE_F32), 2);
       return r;
     };
     auto all_rows = [&](ggml_tensor* rc, ggml_tensor* nw, int D) {
@@ -874,8 +873,8 @@ static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_t
     // keep the last W positions in the ring, taken from the rows above so the writes follow the reads
     const int n = std::min(T, W);
     const int first = W + T - n;  // row in [ring | new] of position p0 + T - n
-    const int sa = (s.p0 + T - n) % W;
-    const int n1 = std::min(n, W - sa);
+    const int sa = (s.p0 + T - n) % R;
+    const int n1 = std::min(n, R - sa);
     for (int part = 0; part < 2; ++part) {
       ggml_tensor* src = part ? va : ka;
       ggml_tensor* rc = part ? L.vc : L.kc;
@@ -1237,7 +1236,7 @@ struct Session {
 static bool g_loaded = false;
 static Info g_info;
 
-static size_t layer_rows(int l) { return g_cfg.swa[l] ? (size_t)g_cfg.n_swa : (size_t)g_ctx_pad; }
+static size_t layer_rows(int l) { return g_cfg.swa[l] ? (size_t)ring_rows() : (size_t)g_ctx_pad; }
 
 void Load(const Options& o) {
   if (g_loaded) die("the engine is already loaded in this process");
@@ -1331,7 +1330,7 @@ void* Rows(Session* s, int layer, int part, std::size_t* bytes) {
 }
 
 bool LayerIsSliding(int layer) { return g_cfg.swa.at(layer); }
-int RingRows() { return g_cfg.n_swa; }
+int RingRows() { return ring_rows(); }
 std::size_t RowBytes(int layer, int part) {
   return (size_t)g_cfg.n_head_kv.at(layer) * (part == 0 ? g_cfg.head_k : g_cfg.head_v) * sizeof(ggml_fp16_t);
 }

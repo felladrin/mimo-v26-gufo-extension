@@ -41,8 +41,8 @@ struct Info {
 };
 
 // Per-session state: the key and value rows of every layer. Full-attention
-// layers keep every position; sliding-window layers keep a ring of the last
-// `window` positions (position p in row p % window).
+// layers keep every position; sliding-window layers keep a ring of RingRows()
+// positions (the window plus room; position p in row p % RingRows()).
 struct Session;
 
 // Loads the model; throws std::runtime_error. A second call throws.
