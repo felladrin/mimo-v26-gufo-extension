@@ -1382,9 +1382,15 @@ void Load(const Options& o) {
   if (!g_be) die("no HIP device");
   const double t = now_s();
   open_model(o.model_path, o.mtp ? o.mtp_path : std::string());
-  g_mtp = o.mtp && g_cfg.mtp && (o.expert_cache_gib <= 0);
-  load_weights();
+  // the slots first: MTP drafts only on the one-graph path, every expert resident, which a cache at or above
+  // the experts' size gives too
   init_experts(o.expert_cache_gib);
+  g_mtp = o.mtp && g_cfg.mtp && g_all;
+  if (o.mtp && !g_mtp)
+    fprintf(stderr, "mimo-v26: MTP drafting off: %s\n",
+            !g_cfg.mtp ? "the model file has no complete NextN layer"
+                       : "it needs every routed expert in GPU memory (--expert-cache-gib 0, or at least the experts' size)");
+  load_weights();
   init_acts();
   if (!g_all) {
     init_cpu_experts(o.cpu_threads);
@@ -1400,7 +1406,6 @@ void Load(const Options& o) {
   g_info.ubatch = g_tmax;
   g_info.slots = g_slots;
   g_info.all_experts_resident = g_all;
-  if (g_mtp && !g_all) die("MTP drafting needs every expert resident");
   g_info.mtp = g_mtp;
   g_info.resident_bytes = g_resident_bytes;
   g_info.expert_cache_bytes = ggml_backend_buffer_get_size(g_slot_buf);
