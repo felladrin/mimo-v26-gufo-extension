@@ -71,6 +71,22 @@ With every expert in GPU memory, `--context 65536` and `--mmproj`, the process h
 
 A session keeps every position of the 9 full-attention layers (23,040 bytes per position, 1.41 GiB at 65,536 positions) and a 256-row ring for each of the 39 sliding-window layers (the window is 128).
 
+### Longer context
+
+The context costs GPU memory twice: the session's rows, and the compute buffer, which grows with it (the full-attention mask of the deepest pass). I measured three sizes with `--mmproj`, `--prefill-ubatch 2048` and a long prompt near the limit, keeping 20 GiB free as my rule:
+
+| `--context` | Session | Compute buffer | Long prompt | Prefill (tok/s) | Decode after it (tok/s) | Peak GTT | Lowest MemAvailable |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 65,536 | 1.46 GiB | 1.08 GiB | 33,475 tokens | 348.92 | 27.52 | 97,912 MiB | 20.8 GiB |
+| 98,304 | 2.16 GiB | 1.45 GiB | 83,789 tokens | 289.23 | 19.78 | 99,014 MiB | 20.5 GiB |
+| 131,072 | 2.86 GiB | 1.83 GiB | 108,864 tokens | 262.96 | 24.27 | 100,118 MiB | 19.5 GiB |
+
+So `--context 98304` is the largest size that keeps 20 GiB free on 128 GB. 131,072 works, but leaves less than that. 262,144 doesn't fit (about 102 GiB, estimated).
+
+Prefill slows down as the prompt grows, because the 9 full-attention layers attend to every earlier position. Each row is a single run at temperature 0 on a different text, and decode depends on how many drafts that text accepts, so don't compare the decode column closely.
+
+Above 90,961 tokens, Gufo warns that `--cache-ram-bytes 2147483648` can't hold a whole prompt in its RAM cache. Raise it if you want long prompts cached.
+
 ## Limits
 
 - With fewer expert slots than experts (`--expert-cache-gib` below 84.3 on `BPW2.5`), decode runs layer by layer and computes the missed experts on the CPU from the memory-mapped GGUF. It works (40 GiB: prefill 344.53 tok/s, decode 9.22 tok/s, 53,569 MiB of GTT), but the per-layer passes and their host syncs cost 35 to 42 ms per token before any expert work, so it can't reach the full speed. MTP is off in that mode.
