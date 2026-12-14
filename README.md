@@ -81,7 +81,7 @@ The context costs GPU memory twice: the session's rows, and the compute buffer, 
 | 98,304 | 2.16 GiB | 1.45 GiB | 83,789 tokens | 289.23 | 19.78 | 99,014 MiB | 20.5 GiB |
 | 131,072 | 2.86 GiB | 1.83 GiB | 108,864 tokens | 262.96 | 24.27 | 100,118 MiB | 19.5 GiB |
 
-So `--context 98304` is the largest size that keeps 20 GiB free on 128 GB. 131,072 works, but leaves less than that. 262,144 doesn't fit (about 102 GiB, estimated).
+So `--context 98304` is the largest size that keeps 20 GiB free on 128 GB. I run `--context 131072` anyway, as an exception to that rule, with nothing else loaded on the machine (19.5 GiB free at the lowest). 262,144 doesn't fit (about 102 GiB, estimated).
 
 Prefill slows down as the prompt grows, because the 9 full-attention layers attend to every earlier position. Each row is a single run at temperature 0 on a different text, and decode depends on how many drafts that text accepts, so don't compare the decode column closely.
 
