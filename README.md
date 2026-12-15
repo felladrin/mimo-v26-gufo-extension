@@ -97,10 +97,12 @@ Above 90,961 tokens, Gufo warns that `--cache-ram-bytes 2147483648` can't hold a
 
 ## Diagnostics
 
-Two environment variables of the server process turn on diagnostics. Both are read once.
+Two environment variables of the *prototype* (`proto/`, which reads them itself) turn on diagnostics; the extension compiles them out, so an inherited variable cannot change what the server returns. Both are read once.
 
 - `MIMO_STATS`: every 50 decoded tokens (one token per pass, so with MTP off), log where the time went: attention and router, experts, experts on the CPU, admission waits, and the expert-cache hit rate.
 - `MIMO_ROUTE_DIR=DIR`: append every pass's routed experts to `DIR/routes.bin` (int32 records: first position, token count, layer, then 8 expert ids per token), for offline expert-cache simulations. Nothing caps the file: it grows by about 2 KB per decoded token and 48 MiB per 33,475-token prompt.
+
+What the extension does read is `GGML_NO_BACKTRACE=1`, which stops the vendored ggml forking `gdb` into the server when a `GGML_ASSERT` or an uncaught exception ends the process.
 
 ## How it works
 
