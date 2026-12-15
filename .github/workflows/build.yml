@@ -5,8 +5,13 @@ name: build
 # llama.cpp reference build, so they do not run here; this job is what catches a manifest,
 # CMake or API-version regression before a human builds it.
 #
-# GUFO_RUNTIME is the Gufo release the module is built against. A branch whose extension.json
-# floor is above this release's API bumps this line.
+# GUFO_RUNTIME is the Gufo the module is built against: the newest release that carries this
+# repo's extension.json floor (0.3.76, Gufo 0.41.0). Bump it when a release is tested against.
+#
+# The image runs as its own uid 1000, while a runner's user is 1001, so `--userns=keep-id`
+# would map a uid the container process is not: CMake then cannot write the build directory.
+# The checkout is mounted read-only and the build goes to a volume, which the container owns;
+# the module comes back with `podman cp`, which writes as the user running the job.
 on:
   push:
     branches: [main]
@@ -26,9 +31,12 @@ jobs:
 
       - name: Build the module
         run: |
-          podman run --rm -i --userns=keep-id -e GUFO_EXTENSION -v "$PWD":/src \
+          podman volume create gufo-build
+          podman run -i --name gufo-build -e GUFO_EXTENSION \
+            -v "$PWD":/src:ro -v gufo-build:/work \
             "ghcr.io/gufo-org/toolboxes/gufo-runtime:${GUFO_RUNTIME}" sh -s <<'SCRIPT'
           set -e
+          id
           SDK=/lib/gufo/sdk
           CM=$(sed -n 's/.*"cmake" : "\(.*\)",*/\1/p' "$SDK/sdk.json" | head -1)
           NJ=$(ls -d /nix/store/*-ninja-*/bin | head -1)
@@ -36,19 +44,24 @@ jobs:
           for v in HIP_CLANG_PATH HIP_DEVICE_LIB_PATH HIP_PATH HIP_PLATFORM HSA_PATH; do
             export "$v=$(sed -n "s/.*\"$v\" : \"\(.*\)\",*/\1/p" "$SDK/sdk.json" | head -1)"
           done
-          "$CM" -S "$SDK" -B /src/build -C "$SDK/profile.cmake" -G Ninja \
+          "$CM" -S "$SDK" -B /work/build -C "$SDK/profile.cmake" -G Ninja \
             -DCMAKE_MAKE_PROGRAM="$NJ/ninja" \
             -DGUFO_EXTENSION_DIRS=/src -DGUFO_EXTENSION_MODULES="$GUFO_EXTENSION"
-          "$CM" --build /src/build -j "$(nproc)"
-          ls -l /src/build/extension-modules/
+          "$CM" --build /work/build -j "$(nproc)"
+          ls -l /work/build/extension-modules/
           SCRIPT
+          mkdir -p build/extension-modules
+          podman cp gufo-build:/work/build/extension-modules/. build/extension-modules/
+          podman rm gufo-build >/dev/null
+          podman volume rm gufo-build >/dev/null
 
       - name: CPU checks that need no model
         # The other checks in tests/ read the model and a llama.cpp reference build.
         run: |
-          podman run --rm --userns=keep-id -v "$PWD":/src:ro \
+          podman run -i --name gufo-checks -v "$PWD":/src:ro \
             "ghcr.io/gufo-org/toolboxes/gufo-runtime:${GUFO_RUNTIME}" sh -c \
             '/src/tests/run_options_check.sh && /src/tests/run_vision_plan_check.sh'
+          podman rm gufo-checks >/dev/null
 
       - name: The module carries its own ggml
         # The vendored ggml's HIP backend is linked in, which is what GGML_HIP reaching that
