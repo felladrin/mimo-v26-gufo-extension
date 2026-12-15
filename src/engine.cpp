@@ -71,6 +71,17 @@ static double now_s() {
 
 [[noreturn]] static void die(const std::string& m) { throw std::runtime_error("mimo-v26: " + m); }
 
+// A failed GGML_ASSERT would otherwise print, walk the stack and fork gdb into the host process
+// (ggml's own ggml_print_backtrace). This keeps the message and drops the debugger. It covers
+// every ggml call the module makes: Load() runs before the vision encoder is built, and the
+// host-side target links no ggml.
+//
+// An uncaught C++ exception still reaches the std::set_terminate handler ggml installs while it
+// loads. That one is left alone on purpose: ggml chains only to whatever preceded it, so a
+// handler here that skipped ggml's would also drop Gufo's own (serve_process.cpp
+// ReportTerminationReason), trading the server's termination log for the fork.
+static void abort_message(const char* message) { fprintf(stderr, "mimo-v26: %s\n", message); }
+
 static int pad_to(int n, int m) { return (n + m - 1) / m * m; }
 
 // ---------------------------------------------------------------------------------------------
@@ -1036,7 +1047,9 @@ static int g_sweep = 100;
 static double g_t_attn = 0, g_t_cpu = 0, g_t_moe = 0;
 
 // MIMO_ROUTE_DIR: append every step's routed experts to routes.bin (records of int32: p0, T, layer, then
-// T*8 expert ids), for offline expert-cache simulations.
+// T*8 expert ids), for offline expert-cache simulations. The append has no bound, so only the
+// standalone driver reads it; in the module an inherited variable would grow a file forever.
+#ifdef MIMO_STANDALONE
 static FILE* route_file() {
   static FILE* f = nullptr;
   static bool tried = false;
@@ -1049,6 +1062,9 @@ static FILE* route_file() {
   }
   return f;
 }
+#else
+static constexpr FILE* route_file() { return nullptr; }
+#endif
 static void log_routes(int p0, int T, int l, const int32_t* ids) {
   FILE* f = route_file();
   if (!f) return;
@@ -1382,6 +1398,7 @@ static void load(const Options& o);
 
 void Load(const Options& o) {
   if (g_loaded) die("the engine is already loaded in this process");
+  ggml_set_abort_callback(abort_message);
   // a failed load leaves globals half set (files, weights, threads): no second try in this process
   if (g_load_failed) die("an earlier load failed in this process; start a new one");
   try {
@@ -1527,8 +1544,13 @@ std::vector<float> Forward(Session* s, std::span<const std::int32_t> tokens, int
   for (int t = 0; t < st.T; ++t) st.pos.push_back(p0 + t);
   plan_swa(st);
   const std::vector<int32_t> toks(tokens.begin(), tokens.end());
-  // MIMO_STATS: every 50 single-token calls, where decode time went
+  // MIMO_STATS: every 50 single-token calls, where decode time went. Standalone only, like
+  // MIMO_PROF_SKIP: the module must not change its output because of an inherited variable.
+#ifdef MIMO_STANDALONE
   static const bool stats = getenv("MIMO_STATS") != nullptr;
+#else
+  static constexpr bool stats = false;
+#endif
   if (!stats || st.T != 1) return g_all ? forward_resident(st, toks, rows, n_logits) : forward_layers(st, toks, rows);
   static int n = 0;
   static double wall = 0, a0, m0, c0;
