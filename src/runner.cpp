@@ -999,8 +999,11 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(const ext::TextRunnerOptions&
     return nullptr;
   };
   try {
+    // This model drafts with its own NextN layer, which runs by default and is turned off with
+    // --mtp-draft 0. It takes no draft model of its own, so the other backends have nothing here.
     if (options.speculative.backend != ext::TextSpeculativeBackend::kDisabled)
-      return fail("MiMo-V2.6-Flash has no speculative decoding yet");
+      return fail("MiMo-V2.6-Flash drafts with --mtp-draft (on by default), not through "
+                  "--speculative");
     if (options.session_count == 0)
       return fail("HTTP session count must be at least one");
     std::shared_ptr<const core::GgufReader> reader = options.reader;
