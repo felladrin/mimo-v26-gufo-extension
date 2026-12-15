@@ -72,7 +72,14 @@ static double now_s() {
 [[noreturn]] static void die(const std::string& m) { throw std::runtime_error("mimo-v26: " + m); }
 
 // A failed GGML_ASSERT would otherwise print, walk the stack and fork gdb into the host process
-// (ggml's own ggml_print_backtrace). This keeps the message and drops the debugger.
+// (ggml's own ggml_print_backtrace). This keeps the message and drops the debugger. It covers
+// every ggml call the module makes: Load() runs before the vision encoder is built, and the
+// host-side target links no ggml.
+//
+// An uncaught C++ exception still reaches the std::set_terminate handler ggml installs while it
+// loads. That one is left alone on purpose: ggml chains only to whatever preceded it, so a
+// handler here that skipped ggml's would also drop Gufo's own (serve_process.cpp
+// ReportTerminationReason), trading the server's termination log for the fork.
 static void abort_message(const char* message) { fprintf(stderr, "mimo-v26: %s\n", message); }
 
 static int pad_to(int n, int m) { return (n + m - 1) / m * m; }
