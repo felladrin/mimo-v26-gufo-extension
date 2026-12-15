@@ -23,6 +23,52 @@
       "entry": "mimo_v26_provider_register"
     }
   ],
+  "models": [
+    {
+      "id": "mimo-v26-bpw25",
+      "provider": "mimo-v26",
+      "license": "MIT, as the base model's card gives it",
+      "description": "BPW2.5, the quant every number in the README was measured with, plus the BF16 vision projector and the Q8_0 NextN layer MTP drafts with",
+      "components": [
+        {
+          "role": "weights",
+          "option": "--model",
+          "install": "required",
+          "source": {
+            "hf": "AesSedai/MiMo-V2.6-Flash-MOPD-GGUF",
+            "revision": "b6e95d58c343b59b48a1dcbe98815d19abcae001"
+          },
+          "include": [
+            "BPW2.5/*"
+          ]
+        },
+        {
+          "role": "mmproj",
+          "option": "--mmproj",
+          "install": "default",
+          "source": {
+            "hf": "AesSedai/MiMo-V2.6-Flash-MOPD-GGUF",
+            "revision": "b6e95d58c343b59b48a1dcbe98815d19abcae001"
+          },
+          "include": [
+            "mmproj-MiMo-V2.6-Flash-MOPD-BF16.gguf"
+          ]
+        },
+        {
+          "role": "mtp",
+          "option": "--mtp-gguf",
+          "install": "optional",
+          "source": {
+            "hf": "ggml-org/MiMo-V2.6-Flash-MOPD-GGUF",
+            "revision": "fa1fa132b750e66281864dc378d15aac2cf6bf1d"
+          },
+          "include": [
+            "mtp-MiMo-V2.6-Flash-MOPD-Q8_0.gguf"
+          ]
+        }
+      ]
+    }
+  ],
   "options": [
     {
       "name": "--expert-cache-gib",

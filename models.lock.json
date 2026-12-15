@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "models": {
+    "mimo-v26-bpw25": {
+      "weights": {
+        "source": {
+          "hf": "AesSedai/MiMo-V2.6-Flash-MOPD-GGUF",
+          "revision": "b6e95d58c343b59b48a1dcbe98815d19abcae001"
+        },
+        "include": [
+          "BPW2.5/*"
+        ],
+        "exclude": [],
+        "files": [
+          {
+            "path": "BPW2.5/MiMo-V2.6-Flash-MOPD-BPW2.5-00001-of-00003.gguf",
+            "size": 5948960,
+            "sha256": "6df053289eda85149e675c9fea9ba4af686cc65d222c7aed32908b34ce046b07"
+          },
+          {
+            "path": "BPW2.5/MiMo-V2.6-Flash-MOPD-BPW2.5-00002-of-00003.gguf",
+            "size": 49505244992,
+            "sha256": "d9f0aaa92061139854a8b2d08efa1a02f468ba19aae11a762487f4111679d9c5"
+          },
+          {
+            "path": "BPW2.5/MiMo-V2.6-Flash-MOPD-BPW2.5-00003-of-00003.gguf",
+            "size": 47228677376,
+            "sha256": "b85b2fc09303ad08fb48137da832700f0bcf8e557fb8d09c0504fa1c167eb10b"
+          }
+        ]
+      },
+      "mmproj": {
+        "source": {
+          "hf": "AesSedai/MiMo-V2.6-Flash-MOPD-GGUF",
+          "revision": "b6e95d58c343b59b48a1dcbe98815d19abcae001"
+        },
+        "include": [
+          "mmproj-MiMo-V2.6-Flash-MOPD-BF16.gguf"
+        ],
+        "exclude": [],
+        "files": [
+          {
+            "path": "mmproj-MiMo-V2.6-Flash-MOPD-BF16.gguf",
+            "size": 2748509792,
+            "sha256": "8524ec7a6ce44be56ee01921749161e5dbf1c5dd464e2d5c95da505e4b7287d4"
+          }
+        ]
+      },
+      "mtp": {
+        "source": {
+          "hf": "ggml-org/MiMo-V2.6-Flash-MOPD-GGUF",
+          "revision": "fa1fa132b750e66281864dc378d15aac2cf6bf1d"
+        },
+        "include": [
+          "mtp-MiMo-V2.6-Flash-MOPD-Q8_0.gguf"
+        ],
+        "exclude": [],
+        "files": [
+          {
+            "path": "mtp-MiMo-V2.6-Flash-MOPD-Q8_0.gguf",
+            "size": 2383728960,
+            "sha256": "c2189e7130727e698f3b744859dc763da730fd00f4c42a2be2c613fc9d918b97"
+          }
+        ]
+      }
+    }
+  }
+}
