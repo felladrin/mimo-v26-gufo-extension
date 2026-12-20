@@ -19,7 +19,7 @@ namespace gufo::models::mimo_v26::engine {
 struct Options {
   std::string model_path;   // first shard
   int context{65536};       // positions per session
-  int ubatch{8192};         // most tokens per Forward
+  int ubatch{2048};         // most tokens per Forward (above 2048 the load fails; see the README's Limits)
   double expert_cache_gib{0};  // device slots for routed experts; 0 or more than the experts: all of them
   int admit_per_layer{4};   // decode misses admitted to the device slots per layer
   int cpu_threads{0};       // CPU expert threads (0: half the hardware threads)

@@ -96,7 +96,7 @@
       "providers": [
         "mimo-v26"
       ],
-      "help": "Prompt tokens per prefill pass (default: 8192)"
+      "help": "Prompt tokens per prefill pass (default: 2048)"
     },
     {
       "name": "--mtp-draft",
