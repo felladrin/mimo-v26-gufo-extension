@@ -4,9 +4,11 @@ A [Gufo](https://gufo.blog) extension (id `mimo_v26`) that serves [MiMo-V2.6-Fla
 
 It reads the [AesSedai/MiMo-V2.6-Flash-MOPD-GGUF](https://huggingface.co/AesSedai/MiMo-V2.6-Flash-MOPD-GGUF) `BPW2.5` files (90.1 GiB, GGUF architecture `mimo2`), keeps every routed expert in GPU memory, and runs each forward pass as one ggml (HIP) graph. Decode drafts one token per step with the model's NextN (MTP) layer and checks it in the same pass as the next token.
 
-Status: 0.1.1, experimental. Text, images and tool calls. Maintainer: [@felladrin](https://github.com/felladrin).
+Status: 0.1.2, experimental. Text, images and tool calls. Maintainer: [@felladrin](https://github.com/felladrin).
 
-Supported: Linux on Strix Halo (gfx1151), with Gufo 0.41.0 (extension API 0.3.76), where every number below was measured. It also builds and passes its CPU checks on Gufo 0.42.0 (API 0.3.92), but prefill was 2.1 % slower there than on 0.41.0 in the same session (337.69 against 345.00 tok/s), so I serve it on 0.41.0.
+Supported: Linux on Strix Halo (gfx1151), with Gufo 0.42.0 to 0.44.0 (extension API 0.3.92 to 0.3.122). The extension includes an experimental Gufo header (`gufo/ext/experimental/host_allocations.hpp`), which carries no API promise, so a newer Gufo needs a new release. Gufo 0.41.0 can't read that upper bound: there, use 0.1.1. Every number below was measured on Gufo 0.41.0; prefill was 2.1 % slower on 0.42.0 in the same session (337.69 against 345.00 tok/s).
+
+Agent use (tool calls) needs Gufo 0.44.0 or newer. MiMo sometimes writes a tool call right after `<think>`, inside its reasoning, and Gufo before 0.44.0 leaves it there: the reply has no tool call, and the agent stops without a word ([gufo-org/gufo#2184](https://github.com/gufo-org/gufo/pull/2184)).
 
 ## Numbers
 
@@ -41,7 +43,7 @@ Provider options (`serve`, `prompt`, `chat`, `bench`):
 | Option | Default | Range | Meaning |
 | --- | --- | --- | --- |
 | `--expert-cache-gib` | 0 (every expert) | 0-120 | GPU memory for routed experts. Below the experts' size (84.3 GiB in `BPW2.5`), the missed experts run on the CPU; see Limits. |
-| `--prefill-ubatch` | 8192 | 1-32768 (2 or more with `--mtp-draft 1`) | Prompt tokens per prefill pass. 2048 keeps the compute buffers small when every expert is in GPU memory. |
+| `--prefill-ubatch` | 2048 | 1-32768 (2 or more with `--mtp-draft 1`) | Prompt tokens per prefill pass. Above 2048 the load fails; see Limits. |
 | `--mtp-draft` | 1 | 0 or 1 | Draft one token per decode step with the first NextN layer (only when every expert is in GPU memory). |
 | `--mtp-gguf` | the model file's own NextN layer | file | A GGUF that holds the NextN layer, in llama.cpp's `mtp-*.gguf` sidecar format. Only that layer is read. |
 
@@ -95,6 +97,7 @@ Above 90,961 tokens, Gufo warns that `--cache-ram-bytes 2147483648` can't hold a
 - Draft acceptance drops when a request continues a prefix restored from the prompt cache after another conversation (61 % to 67 % against 79 % to 81 % on three 3,800-token prompts), because the NextN layer's window and last hidden row are not part of the cached state; it recovers after 128 new positions. Outputs stay the trunk's samples, but with greedy sampling a cached run can pick the other token of a near-tie (in one case at token 64: 0.05 apart). With `--mtp-draft 0`, cached and fresh runs gave the same tokens on those three prompts (longer prompts can differ, see the next item).
 - Answers to long prompts depend on how the prompt is split into prefill passes. One split always gives the same tokens, but another split can change them: with `--prefill-ubatch 2048` against `1024`, fresh greedy runs on prompts of 60,660, 76,388 and 77,425 tokens agreed on only 15, 1 and 3 of their first 128 tokens (mean KL 0.09 to 0.24). A request that continues a prefix from the prompt cache is another split (it prefills from the previous prompt's end): on 12 prompts of 29,812 to 77,425 tokens from one agent session, cached against fresh gave a mean KL of 0.11. Gufo restores the cache exactly (two cached replays of the same 36 prompts were bit-identical), and the trunk shows it with no NextN layer loaded, so it's the extension's arithmetic, and `--mtp-draft 0` doesn't avoid it.
 - The cause is in the vendored ggml, which picks its algorithm by pass length on gfx1151. The Q6_K attention projections and the dense FFN run through MMQ (8-bit activations) in passes of up to 256 tokens, and through dequantization and hipBLAS with an fp16 accumulator above that (`third_party/ggml/src/ggml-cuda/mmq.cu:505`, `ggml-cuda.cu:2142`), so a short pass differs from layer 0's first projection onward (about 1 %). And the routed experts' MMQ (`ggml_mul_mat_id`) gives some token and expert pairs about 1 % different outputs from bit-identical inputs when the other tokens of the call differ: a 2048-token pass whose experts run in two calls of 1,024 tokens matches the 1,024 split bit for bit at position 500, through all 48 layers. I haven't found why yet (pinning its tile width or turning off its fused gate and up kernel didn't change it). From about 1e-4 at layer 1, the difference grows to 26 % to 61 % of the last layer's hidden state at the 6 positions I probed on 60,660 tokens, and to 47 % to 57 % at the 3 I probed on 29,812, and even a 1e-8 difference grew to 31 % through the routing, so only results that are the same bit for bit across splits would keep long answers equal, and whether an answer changes depends on near-ties, not on the prompt length.
+- `--prefill-ubatch` above 2048 stops the load on a ggml assert (`ggml_can_repeat`), with or without MTP and at any context I tried (16,384 and 36,864). Every number here was measured with 2048, which is now the default (until 0.1.2 the default was 8192, so it failed without the flag).
 - No audio or video input, though the model has them.
 
 ## Diagnostics
@@ -149,6 +152,7 @@ The engine itself needs the GPU. `proto/` has a standalone driver (`run.cpp`, bu
 
 - 0.1.0 (2026-12-13): first release.
 - 0.1.1 (2026-12-15): the reviewer's non-blocking notes. The model sources are pinned and `models.lock.json` records every file's size and SHA-256; the vendored ggml's settings stay out of the CMake cache, so a second extension keeps its own; the diagnostics variables are compiled out of the module; a ggml assert no longer forks `gdb` into the server; and the `--speculative` error names `--mtp-draft`.
+- 0.1.2 (2026-12-20): `--prefill-ubatch` defaults to 2048, because the old default of 8192 failed at load. `api_version` gets an upper bound (`>= 0.3.92, < 0.3.123`), because the extension includes an experimental Gufo header, and the README says that agent use needs Gufo 0.44.0.
 
 ## Licenses
 

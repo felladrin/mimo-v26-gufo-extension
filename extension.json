@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "name": "mimo_v26",
-  "version": "0.1.1",
-  "api_version": ">= 0.3.76",
+  "version": "0.1.2",
+  "api_version": ">= 0.3.92, < 0.3.123",
   "entry": "mimo_v26_register",
   "registration_target": "gufo_mimo_v26",
   "depends": [],
@@ -96,7 +96,7 @@
       "providers": [
         "mimo-v26"
       ],
-      "help": "Prompt tokens per prefill pass (default: 8192)"
+      "help": "Prompt tokens per prefill pass (default: 2048)"
     },
     {
       "name": "--mtp-draft",

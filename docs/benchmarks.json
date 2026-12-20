@@ -1,0 +1,600 @@
+{
+  "schema": "gufo-benchmarks/2",
+  "model": {
+    "id": "mimo-v2.6-flash",
+    "name": "MiMo-V2.6-Flash-MOPD BPW2.5",
+    "category": "llm",
+    "summary": "MiMo-V2.6-Flash-MOPD (309B MoE, 15B active), served by the mimo_v26 extension from the AesSedai BPW2.5 GGUF with every routed expert in GPU memory and one-token MTP drafts from the Q8_0 NextN sidecar. Measured with --prefill-ubatch 2048 (the default), thinking off and greedy decoding, up to a 32,768-token depth.",
+    "variants": {
+      "default": {
+        "label": "BPW2.5"
+      }
+    },
+    "max_context": 1048576,
+    "format": "AesSedai BPW2.5 GGUF",
+    "drafter": "mtp"
+  },
+  "hosts": {
+    "41cf9f11bbcad851e6c718dcdf59731b9258663698d455488ec2e74bf0c43f3c": {
+      "cppStandard": "C++20",
+      "cpuArchitecture": "x86_64",
+      "cpuLogicalCores": 32,
+      "cpuModel": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+      "cpuPhysicalCores": 16,
+      "cxxCompiler": "GCC 16.2.0",
+      "gpuArchitecture": "gfx1151",
+      "gpuComputeUnits": 40,
+      "gpuDriver": "amdgpu",
+      "gpuName": "AMD Radeon 8060S Graphics",
+      "gpuPciId": "1002:1586",
+      "kernelRelease": "7.4.0-070400rc7-generic",
+      "memoryTotalBytes": 132566884352,
+      "memoryType": "LPDDR5X (Unified)",
+      "rocmVersion": "10.1.0",
+      "schemaVersion": "1.0.0",
+      "platform": "Strix Halo"
+    }
+  },
+  "engines": {
+    "gufo": {
+      "name": "Gufo",
+      "role": "subject"
+    },
+    "llama.cpp": {
+      "name": "llama.cpp",
+      "role": "reference",
+      "homepage": "https://github.com/ggml-org/llama.cpp"
+    }
+  },
+  "runs": {
+    "gufo-2026-12-20-6162ae2b-single-ar": {
+      "engine": "gufo",
+      "version": "6162ae2b8e6a1368fa421eddf60ecca300c2869d",
+      "dirty": false,
+      "build": "nix-release",
+      "date": "2026-12-20",
+      "host": "41cf9f11bbcad851e6c718dcdf59731b9258663698d455488ec2e74bf0c43f3c",
+      "command": [
+        "gufo-044.sh",
+        "serve",
+        "--port",
+        "54889",
+        "--sessions",
+        "1",
+        "llm",
+        "--model",
+        "MiMo-V2.6-Flash-MOPD-BPW2.5-00001-of-00003.gguf",
+        "--context",
+        "36864",
+        "--served-model-name",
+        "bench",
+        "--think",
+        "off",
+        "--max-pending-per-client",
+        "8",
+        "--mtp-draft",
+        "0",
+        "--prefill-ubatch",
+        "2048"
+      ],
+      "extension": {
+        "name": "mimo_v26",
+        "version": "0.1.2",
+        "revision": "f0d5e80189f0e3cc1905fd434f5d41638ba66702"
+      },
+      "notes": [
+        "pp2048/tg128; depth is a cached conversation prefix of synthetic text, one text cut at every depth (8-token reply); measured turn task is recorded per row; tolerance max(32, 0.500%) on cache_n and prompt_n; actual counts per sample in rows",
+        "synthetic text: 1.142 tokens/word, template overhead 9 tokens",
+        "warm-up: 1 discarded request(s) of the timed shape at each depth before its 1 timed repetition(s)"
+      ]
+    },
+    "gufo-2026-12-20-6162ae2b-single-drafter": {
+      "engine": "gufo",
+      "version": "6162ae2b8e6a1368fa421eddf60ecca300c2869d",
+      "dirty": false,
+      "build": "nix-release",
+      "date": "2026-12-20",
+      "host": "41cf9f11bbcad851e6c718dcdf59731b9258663698d455488ec2e74bf0c43f3c",
+      "command": [
+        "gufo-044.sh",
+        "serve",
+        "--port",
+        "39745",
+        "--sessions",
+        "1",
+        "llm",
+        "--model",
+        "MiMo-V2.6-Flash-MOPD-BPW2.5-00001-of-00003.gguf",
+        "--context",
+        "36864",
+        "--served-model-name",
+        "bench",
+        "--think",
+        "off",
+        "--max-pending-per-client",
+        "8",
+        "--prefill-ubatch",
+        "2048",
+        "--mtp-gguf",
+        "mtp-MiMo-V2.6-Flash-MOPD-Q8_0.gguf"
+      ],
+      "extension": {
+        "name": "mimo_v26",
+        "version": "0.1.2",
+        "revision": "f0d5e80189f0e3cc1905fd434f5d41638ba66702"
+      },
+      "notes": [
+        "pp2048/tg128; depth is a cached conversation prefix of synthetic text, one text cut at every depth (8-token reply); measured turn task is recorded per row; tolerance max(32, 0.500%) on cache_n and prompt_n; actual counts per sample in rows",
+        "synthetic text: 1.142 tokens/word, template overhead 9 tokens",
+        "warm-up: 1 discarded request(s) of the timed shape at each depth before its 1 timed repetition(s)"
+      ]
+    }
+  },
+  "suites": [
+    {
+      "id": "single-drafter",
+      "title": "Single user, MTP (one draft token per step)",
+      "fixed": {
+        "prompt_tokens": 2048,
+        "output_tokens": 128,
+        "concurrency": 1,
+        "mode": "drafter",
+        "drafter": "mtp"
+      },
+      "axes": [
+        "depth",
+        "workload"
+      ],
+      "metrics": [
+        "prefill_tok_s",
+        "decode_tok_s"
+      ],
+      "compare": "llama.cpp",
+      "results": [
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 0,
+            "workload": "mixed"
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 436.32,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 29.45,
+              "sd": null,
+              "n": 1
+            }
+          }
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 4096,
+            "workload": "mixed"
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 414.71,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 29.23,
+              "sd": null,
+              "n": 1
+            }
+          }
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 8192,
+            "workload": "mixed"
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 392.75,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 29.24,
+              "sd": null,
+              "n": 1
+            }
+          }
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 16384,
+            "workload": "mixed"
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 375.55,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 29.07,
+              "sd": null,
+              "n": 1
+            }
+          }
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 32768,
+            "workload": "mixed"
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 316.87,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 27.19,
+              "sd": null,
+              "n": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "single-ar",
+      "title": "Single user, autoregressive",
+      "fixed": {
+        "prompt_tokens": 2048,
+        "output_tokens": 128,
+        "concurrency": 1,
+        "mode": "ar"
+      },
+      "axes": [
+        "depth"
+      ],
+      "metrics": [
+        "prefill_tok_s",
+        "decode_tok_s"
+      ],
+      "compare": "llama.cpp",
+      "results": [
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 0
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 437.57,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 24.3,
+              "sd": null,
+              "n": 1
+            }
+          }
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 4096
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 417.93,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 23.93,
+              "sd": null,
+              "n": 1
+            }
+          }
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 8192
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 395.68,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 23.51,
+              "sd": null,
+              "n": 1
+            }
+          }
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 16384
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 379.09,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 22.89,
+              "sd": null,
+              "n": 1
+            }
+          }
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "depth": 32768
+          },
+          "status": "measured",
+          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "metrics": {
+            "prefill_tok_s": {
+              "value": 318.23,
+              "sd": null,
+              "n": 1
+            },
+            "decode_tok_s": {
+              "value": 21.59,
+              "sd": null,
+              "n": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "loading",
+      "title": "Loading time",
+      "fixed": {},
+      "axes": [
+        "model_variant"
+      ],
+      "metrics": [
+        "load_ready_s"
+      ],
+      "description": "Not measured: a cold load needs root to drop the page cache.",
+      "results": [
+        {
+          "engine": "gufo",
+          "params": {
+            "model_variant": "default"
+          },
+          "status": "todo"
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "title": "Memory occupation",
+      "fixed": {
+        "context": 36864,
+        "mode": "ar",
+        "concurrency": 1
+      },
+      "axes": [
+        "workload"
+      ],
+      "metrics": [
+        "peak_device_memory_bytes"
+      ],
+      "description": "Not measured here: model-bench reads device memory through the HIP library of a host Gufo binary, and this Gufo ran in a container.",
+      "results": [
+        {
+          "engine": "gufo",
+          "params": {
+            "workload": "pp2048 + tg128"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "workload": "16K prefix, pp4096 + tg128"
+          },
+          "status": "todo"
+        }
+      ]
+    },
+    {
+      "id": "multi-ar",
+      "title": "Multiple users, autoregressive",
+      "description": "Not measured: the extension has only been tested with one session (--sessions 1).",
+      "fixed": {
+        "prompt_tokens": 2048,
+        "output_tokens": 128,
+        "context": 4096,
+        "mode": "ar"
+      },
+      "axes": [
+        "concurrency"
+      ],
+      "metrics": [
+        "aggregate_decode_tok_s"
+      ],
+      "results": [
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 1
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 2
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 4
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 6
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 8
+          },
+          "status": "todo"
+        }
+      ]
+    },
+    {
+      "id": "multi-drafter",
+      "title": "Multiple users, MTP",
+      "description": "Not measured: the extension has only been tested with one session (--sessions 1).",
+      "fixed": {
+        "prompt_tokens": 2048,
+        "output_tokens": 128,
+        "context": 4096,
+        "drafter": "mtp"
+      },
+      "axes": [
+        "concurrency",
+        "workload",
+        "mode"
+      ],
+      "metrics": [
+        "aggregate_decode_tok_s"
+      ],
+      "results": [
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 1,
+            "workload": "mixed",
+            "mode": "ar"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 1,
+            "workload": "mixed",
+            "mode": "drafter"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 2,
+            "workload": "mixed",
+            "mode": "ar"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 2,
+            "workload": "mixed",
+            "mode": "drafter"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 4,
+            "workload": "mixed",
+            "mode": "ar"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 4,
+            "workload": "mixed",
+            "mode": "drafter"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 6,
+            "workload": "mixed",
+            "mode": "ar"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 6,
+            "workload": "mixed",
+            "mode": "drafter"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 8,
+            "workload": "mixed",
+            "mode": "ar"
+          },
+          "status": "todo"
+        },
+        {
+          "engine": "gufo",
+          "params": {
+            "concurrency": 8,
+            "workload": "mixed",
+            "mode": "drafter"
+          },
+          "status": "todo"
+        }
+      ]
+    }
+  ]
+}
