@@ -4,9 +4,9 @@ A [Gufo](https://gufo.blog) extension (id `mimo_v26`) that serves [MiMo-V2.6-Fla
 
 It reads the [AesSedai/MiMo-V2.6-Flash-MOPD-GGUF](https://huggingface.co/AesSedai/MiMo-V2.6-Flash-MOPD-GGUF) `BPW2.5` files (90.1 GiB, GGUF architecture `mimo2`), keeps every routed expert in GPU memory, and runs each forward pass as one ggml (HIP) graph. Decode drafts one token per step with the model's NextN (MTP) layer and checks it in the same pass as the next token.
 
-Status: 0.1.2, experimental. Text, images and tool calls. Maintainer: [@felladrin](https://github.com/felladrin).
+Status: 0.1.3, experimental. Text, images and tool calls. Maintainer: [@felladrin](https://github.com/felladrin).
 
-Supported: Linux on Strix Halo (gfx1151), with Gufo 0.42.0 to 0.44.0 (extension API 0.3.92 to 0.3.122). The extension includes an experimental Gufo header (`gufo/ext/experimental/host_allocations.hpp`), which carries no API promise, so a newer Gufo needs a new release. Gufo 0.41.0 can't read that upper bound: there, use 0.1.1. Every number below was measured on Gufo 0.41.0; prefill was 2.1 % slower on 0.42.0 in the same session (337.69 against 345.00 tok/s).
+Supported: Linux on Strix Halo (gfx1151), with Gufo 0.42.0 to 0.45.0 (extension API 0.3.92 to 0.3.138). The extension includes an experimental Gufo header (`gufo/ext/experimental/host_allocations.hpp`), which carries no API promise, so a newer Gufo needs a new release. Gufo 0.41.0 can't read that upper bound: there, use 0.1.1. Every number below was measured on Gufo 0.41.0; prefill was 2.1 % slower on 0.42.0 in the same session (337.69 against 345.00 tok/s).
 
 Agent use (tool calls) needs Gufo 0.44.0 or newer. MiMo sometimes writes a tool call right after `<think>`, inside its reasoning, and Gufo before 0.44.0 leaves it there: the reply has no tool call, and the agent stops without a word ([gufo-org/gufo#2184](https://github.com/gufo-org/gufo/pull/2184)).
 
@@ -153,6 +153,7 @@ The engine itself needs the GPU. `proto/` has a standalone driver (`run.cpp`, bu
 - 0.1.0 (2026-12-13): first release.
 - 0.1.1 (2026-12-15): the reviewer's non-blocking notes. The model sources are pinned and `models.lock.json` records every file's size and SHA-256; the vendored ggml's settings stay out of the CMake cache, so a second extension keeps its own; the diagnostics variables are compiled out of the module; a ggml assert no longer forks `gdb` into the server; and the `--speculative` error names `--mtp-draft`.
 - 0.1.2 (2026-12-20): `--prefill-ubatch` defaults to 2048, because the old default of 8192 failed at load. `api_version` gets an upper bound (`>= 0.3.92, < 0.3.123`), because the extension includes an experimental Gufo header, and the README says that agent use needs Gufo 0.44.0.
+- 0.1.3 (2026-12-25): `api_version` allows Gufo 0.45.0 (`>= 0.3.92, < 0.3.139`), with no code change. On 0.45.0, greedy output is the same as on 0.44.0, and prefill and decode speed are within 2.4 % of it (means of 4 runs in the same session).
 
 ## Licenses
 

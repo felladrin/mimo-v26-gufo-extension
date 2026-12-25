@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "mimo_v26",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "api_version": ">= 0.3.92, < 0.3.139",
   "entry": "mimo_v26_register",
   "registration_target": "gufo_mimo_v26",
