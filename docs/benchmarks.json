@@ -47,18 +47,18 @@
     }
   },
   "runs": {
-    "gufo-2026-12-20-6162ae2b-single-ar": {
+    "gufo-2026-12-27-3b440f24-single-ar": {
       "engine": "gufo",
-      "version": "6162ae2b8e6a1368fa421eddf60ecca300c2869d",
+      "version": "3b440f2445c2901626220821dc0f0ebb7b6a52c1",
       "dirty": false,
       "build": "nix-release",
-      "date": "2026-12-20",
+      "date": "2026-12-27",
       "host": "41cf9f11bbcad851e6c718dcdf59731b9258663698d455488ec2e74bf0c43f3c",
       "command": [
-        "gufo-044.sh",
+        "gufo-045.sh",
         "serve",
         "--port",
-        "54889",
+        "59371",
         "--sessions",
         "1",
         "llm",
@@ -79,8 +79,8 @@
       ],
       "extension": {
         "name": "mimo_v26",
-        "version": "0.1.2",
-        "revision": "f0d5e80189f0e3cc1905fd434f5d41638ba66702"
+        "version": "0.1.4",
+        "revision": "6d0156d3e1bdac579dd416b004589e7b73210fbb"
       },
       "notes": [
         "pp2048/tg128; depth is a cached conversation prefix of synthetic text, one text cut at every depth (8-token reply); measured turn task is recorded per row; tolerance max(32, 0.500%) on cache_n and prompt_n; actual counts per sample in rows",
@@ -88,18 +88,18 @@
         "warm-up: 1 discarded request(s) of the timed shape at each depth before its 1 timed repetition(s)"
       ]
     },
-    "gufo-2026-12-20-6162ae2b-single-drafter": {
+    "gufo-2026-12-27-3b440f24-single-drafter": {
       "engine": "gufo",
-      "version": "6162ae2b8e6a1368fa421eddf60ecca300c2869d",
+      "version": "3b440f2445c2901626220821dc0f0ebb7b6a52c1",
       "dirty": false,
       "build": "nix-release",
-      "date": "2026-12-20",
+      "date": "2026-12-27",
       "host": "41cf9f11bbcad851e6c718dcdf59731b9258663698d455488ec2e74bf0c43f3c",
       "command": [
-        "gufo-044.sh",
+        "gufo-045.sh",
         "serve",
         "--port",
-        "39745",
+        "40689",
         "--sessions",
         "1",
         "llm",
@@ -120,8 +120,8 @@
       ],
       "extension": {
         "name": "mimo_v26",
-        "version": "0.1.2",
-        "revision": "f0d5e80189f0e3cc1905fd434f5d41638ba66702"
+        "version": "0.1.4",
+        "revision": "6d0156d3e1bdac579dd416b004589e7b73210fbb"
       },
       "notes": [
         "pp2048/tg128; depth is a cached conversation prefix of synthetic text, one text cut at every depth (8-token reply); measured turn task is recorded per row; tolerance max(32, 0.500%) on cache_n and prompt_n; actual counts per sample in rows",
@@ -158,15 +158,15 @@
             "workload": "mixed"
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "run": "gufo-2026-12-27-3b440f24-single-drafter",
           "metrics": {
             "prefill_tok_s": {
-              "value": 436.32,
+              "value": 432.76,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 29.45,
+              "value": 29.54,
               "sd": null,
               "n": 1
             }
@@ -179,15 +179,15 @@
             "workload": "mixed"
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "run": "gufo-2026-12-27-3b440f24-single-drafter",
           "metrics": {
             "prefill_tok_s": {
-              "value": 414.71,
+              "value": 415.34,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 29.23,
+              "value": 28.6,
               "sd": null,
               "n": 1
             }
@@ -200,15 +200,15 @@
             "workload": "mixed"
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "run": "gufo-2026-12-27-3b440f24-single-drafter",
           "metrics": {
             "prefill_tok_s": {
-              "value": 392.75,
+              "value": 397.68,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 29.24,
+              "value": 29.47,
               "sd": null,
               "n": 1
             }
@@ -221,15 +221,15 @@
             "workload": "mixed"
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "run": "gufo-2026-12-27-3b440f24-single-drafter",
           "metrics": {
             "prefill_tok_s": {
-              "value": 375.55,
+              "value": 381.4,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 29.07,
+              "value": 29.03,
               "sd": null,
               "n": 1
             }
@@ -242,15 +242,15 @@
             "workload": "mixed"
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-drafter",
+          "run": "gufo-2026-12-27-3b440f24-single-drafter",
           "metrics": {
             "prefill_tok_s": {
-              "value": 316.87,
+              "value": 322.11,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 27.19,
+              "value": 27.27,
               "sd": null,
               "n": 1
             }
@@ -282,15 +282,15 @@
             "depth": 0
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "run": "gufo-2026-12-27-3b440f24-single-ar",
           "metrics": {
             "prefill_tok_s": {
-              "value": 437.57,
+              "value": 437.34,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 24.3,
+              "value": 24.32,
               "sd": null,
               "n": 1
             }
@@ -302,15 +302,15 @@
             "depth": 4096
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "run": "gufo-2026-12-27-3b440f24-single-ar",
           "metrics": {
             "prefill_tok_s": {
-              "value": 417.93,
+              "value": 424.9,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 23.93,
+              "value": 23.9,
               "sd": null,
               "n": 1
             }
@@ -322,15 +322,15 @@
             "depth": 8192
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "run": "gufo-2026-12-27-3b440f24-single-ar",
           "metrics": {
             "prefill_tok_s": {
-              "value": 395.68,
+              "value": 404.25,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 23.51,
+              "value": 23.52,
               "sd": null,
               "n": 1
             }
@@ -342,15 +342,15 @@
             "depth": 16384
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "run": "gufo-2026-12-27-3b440f24-single-ar",
           "metrics": {
             "prefill_tok_s": {
-              "value": 379.09,
+              "value": 388.87,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 22.89,
+              "value": 22.93,
               "sd": null,
               "n": 1
             }
@@ -362,15 +362,15 @@
             "depth": 32768
           },
           "status": "measured",
-          "run": "gufo-2026-12-20-6162ae2b-single-ar",
+          "run": "gufo-2026-12-27-3b440f24-single-ar",
           "metrics": {
             "prefill_tok_s": {
-              "value": 318.23,
+              "value": 326.49,
               "sd": null,
               "n": 1
             },
             "decode_tok_s": {
-              "value": 21.59,
+              "value": 21.62,
               "sd": null,
               "n": 1
             }

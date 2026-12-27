@@ -15,6 +15,7 @@
 // threads fill one layer ahead).
 
 #include "engine.hpp"
+#include "causal_mask.hpp"
 #include "gguf_metadata.hpp"
 
 #include "ggml.h"
@@ -910,11 +911,7 @@ static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_t
         for (int j = 0; j <= s.p0; ++j) m[j] = ggml_fp32_to_fp16(0.0f);
         mask = g.in(GGML_TYPE_F16, {nkv, 1}, m);
       } else {
-      ggml_tensor* kpos = ggml_arange(c, 0.0f, (float)nkv, 1.0f);
-      ggml_tensor* qpos = ggml_arange(c, (float)(s.p0 + a), (float)(s.p0 + a + n), 1.0f);
-      ggml_tensor* diff = ggml_sub(c, ggml_repeat_4d(c, ggml_reshape_2d(c, kpos, nkv, 1), nkv, n, 1, 1),
-                                   ggml_reshape_2d(c, qpos, 1, n));
-      mask = ggml_cast(c, ggml_scale(c, ggml_step(c, diff), -1e30f), GGML_TYPE_F16);
+        mask = causal_mask(c, s.p0 + a, n, nkv);
       }
       ggml_tensor* oc = ggml_flash_attn_ext(c, qc, kv, vv, mask, scale, 0.0f, 0.0f);
       ggml_prec_set_acc(oc, GGML_PREC_F32);
