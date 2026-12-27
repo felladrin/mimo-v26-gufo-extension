@@ -4,7 +4,7 @@ A [Gufo](https://gufo.blog) extension (id `mimo_v26`) that serves [MiMo-V2.6-Fla
 
 It reads the [AesSedai/MiMo-V2.6-Flash-MOPD-GGUF](https://huggingface.co/AesSedai/MiMo-V2.6-Flash-MOPD-GGUF) `BPW2.5` files (90.1 GiB, GGUF architecture `mimo2`), keeps every routed expert in GPU memory, and runs each forward pass as one ggml (HIP) graph. Decode drafts one token per step with the model's NextN (MTP) layer and checks it in the same pass as the next token.
 
-Status: 0.1.3, experimental. Text, images and tool calls. Maintainer: [@felladrin](https://github.com/felladrin).
+Status: 0.1.4, experimental. Text, images and tool calls. Maintainer: [@felladrin](https://github.com/felladrin).
 
 Supported: Linux on Strix Halo (gfx1151), with Gufo 0.42.0 to 0.45.0 (extension API 0.3.92 to 0.3.138). The extension includes an experimental Gufo header (`gufo/ext/experimental/host_allocations.hpp`), which carries no API promise, so a newer Gufo needs a new release. Gufo 0.41.0 can't read that upper bound: there, use 0.1.1. Every number below was measured on Gufo 0.41.0; prefill was 2.1 % slower on 0.42.0 in the same session (337.69 against 345.00 tok/s).
 
@@ -20,7 +20,7 @@ Same machine (Strix Halo, gfx1151, 128 GB), same GGUF, a 33,475-token prompt and
 | Gufo 0.41.0 + this extension | greedy | 344.81 | 27.50 |
 | llama.cpp Vulkan b13146, `-ngl 99 -fa on -b 2048 -ub 2048 -np 1 -c 65536 --mmproj` | temperature 0.8, top-k 40, top-p 0.95, min-p 0.05 | 270.83 | 24.30 |
 
-Both Gufo runs used `--mmproj`, the Q8_0 NextN layer (`--mtp-gguf`), `--context 65536`, `--prefill-ubatch 2048` and `--cache-ram-bytes 2147483648`. Peak GPU memory (GTT) was 97,524 MiB in the first one, and llama.cpp's 97,878 MiB. Since then the extension allocates its compute buffer at load for the deepest prefill pass the context allows (1.08 GiB at these settings), so its peak no longer depends on the prompt: 97,912 MiB, with the same speed (348.92 tok/s prefill, 27.52 tok/s greedy decode).
+Both Gufo runs used `--mmproj`, the Q8_0 NextN layer (`--mtp-gguf`), `--context 65536`, `--prefill-ubatch 2048` and `--cache-ram-bytes 2147483648`. Peak GPU memory (GTT) was 97,524 MiB in the first one, and llama.cpp's 97,878 MiB. Since then the extension allocates its compute buffer at load for the deepest prefill pass the context allows (1.08 GiB at these settings), so its peak no longer depends on the prompt: 97,912 MiB, with the same speed (348.92 tok/s prefill, 27.52 tok/s greedy decode). Those two memory figures predate 0.1.4, which builds the attention mask in less memory (see Releases).
 
 Drafts are accepted 77 % to 97 % of the time with greedy sampling and 59 % to 93 % at temperature 0.8, depending on the text. Each accepted draft saves a decode step.
 
@@ -69,13 +69,13 @@ The container also needs `--ulimit memlock=-1:-1`.
 
 ### Memory
 
-With every expert in GPU memory, `--context 65536` and `--mmproj`, the process holds about 95.4 GiB of GTT from load on, and 97,912 MiB (95.6 GiB) at the peak, and the lowest free memory (MemAvailable) during the 33,475-token run was 20.8 GiB. So the kernel must let the GPU map that much: this machine boots with `amdgpu.gttsize=126976 ttm.pages_limit=32505856`. Don't run other large models next to it.
+With every expert in GPU memory, `--context 65536` and `--mmproj`, the process holds about 95.4 GiB of GTT from load on, and 97,912 MiB (95.6 GiB) at the peak, and the lowest free memory (MemAvailable) during the 33,475-token run was 20.8 GiB. These figures predate 0.1.4, which builds the attention mask in less memory (see Longer context for what I measured with it). So the kernel must let the GPU map that much: this machine boots with `amdgpu.gttsize=126976 ttm.pages_limit=32505856`. Don't run other large models next to it.
 
 A session keeps every position of the 9 full-attention layers (23,040 bytes per position, 1.41 GiB at 65,536 positions) and a 256-row ring for each of the 39 sliding-window layers (the window is 128).
 
 ### Longer context
 
-The context costs GPU memory twice: the session's rows, and the compute buffer, which grows with it (the full-attention mask of the deepest pass). I measured three sizes with `--mmproj`, `--prefill-ubatch 2048` and a long prompt near the limit, keeping 20 GiB free as my rule:
+The context costs GPU memory twice: the session's rows, and the compute buffer, which grows with it (the full-attention mask of the deepest pass). With 0.1.3, I measured three sizes with `--mmproj`, `--prefill-ubatch 2048` and a long prompt near the limit, keeping 20 GiB free as my rule:
 
 | `--context` | Session | Compute buffer | Long prompt | Prefill (tok/s) | Decode after it (tok/s) | Peak GTT | Lowest MemAvailable |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -83,9 +83,13 @@ The context costs GPU memory twice: the session's rows, and the compute buffer, 
 | 98,304 | 2.16 GiB | 1.45 GiB | 83,789 tokens | 289.23 | 19.78 | 99,014 MiB | 20.5 GiB |
 | 131,072 | 2.86 GiB | 1.83 GiB | 108,864 tokens | 262.96 | 24.27 | 100,118 MiB | 19.5 GiB |
 
-So `--context 98304` is the largest size that keeps 20 GiB free on 128 GB. I run `--context 131072` anyway, as an exception to that rule, with nothing else loaded on the machine (19.5 GiB free at the lowest). 262,144 doesn't fit (about 102 GiB, estimated).
+So, with 0.1.3, `--context 98304` was the largest size that kept 20 GiB free on 128 GB, and I ran `--context 131072` as an exception to that rule, with nothing else loaded on the machine (19.5 GiB free at the lowest). 262,144 doesn't fit (about 102 GiB, estimated).
 
 Prefill slows down as the prompt grows, because the 9 full-attention layers attend to every earlier position. Each row is a single run at temperature 0 on a different text, and decode depends on how many drafts that text accepts, so don't compare the decode column closely.
+
+0.1.4 builds the mask in F16 only, so its compute buffer is 1 GiB smaller at 131,072. I measured it on Gufo 0.45.0 with the flags I serve with (`--context 131072`, `--mmproj`, `--mtp-gguf`, `--prefill-ubatch 2048`, `--cache-ram-bytes 2147483648`) and prompts of up to 121,760 tokens, in 2 fresh loads with 122,184 and 122,383 MiB free before the load: the compute buffer was 0.83 GiB, peak GTT 99,092 MiB, and the lowest MemAvailable 20,610 and 20,743 MiB. 0.1.3, loaded the same way in the same session, gave 1.83 GiB, 100,116 MiB, and 19,435 and 19,406 MiB.
+
+So with 0.1.4, `--context 131072` kept 20 GiB free in my runs, with nothing else loaded. The margin is small (130 and 263 MiB above 20 GiB) and follows the memory free before the load, which went from 121,661 to 122,536 MiB across 8 loads that day.
 
 Above 90,961 tokens, Gufo warns that `--cache-ram-bytes 2147483648` can't hold a whole prompt in its RAM cache. Raise it if you want long prompts cached.
 
@@ -137,7 +141,7 @@ What it checks:
 - Chat template: 22 conversations (system prompts, multi-turn, reasoning history, thinking on and off, tools, images) render to the same text and tokens as llama.cpp's Jinja engine running the model's template.
 - Tool calls: calls rendered by the chat template scan back with Gufo's Qwen tool-call scanner into the same names and values, and the tool grammar spells them the same way.
 - Images: the image grid for 52,640 image sizes, each under the normal and the low-detail cap, plus 3 extreme sizes (105,283 plans), the image budget against the context, and the vision encoder against llama.cpp's `mtmd` on 6 synthetic images, with and without flash attention, on llama.cpp's ggml and on the vendored one (identical rows).
-- Causal mask: the full-attention mask, built in F16 only, has the exact bits of the rule (0 where the key is visible to the query, -inf elsewhere) and the old F32 construction's values on 15 flash-attention calls of 2 to 2,048 queries over 256 to 131,072 keys, and its compute buffer stays under 4 bytes per mask element. CI runs it too.
+- Causal mask, on the vendored ggml's CPU backend: the full-attention mask, built in F16 only, has the exact bits of the rule (0 where the key is visible to the query, -inf elsewhere) and the old F32 construction's values on 15 flash-attention calls of 2 to 2,048 queries over 256 to 131,072 keys, and its compute buffer stays under 4 bytes per mask element. CI runs it too.
 
 `tests/make_config_expected.py`, `tests/make_tokenizer_refs.sh` and `tests/make_template_refs.sh` regenerate the references in `tests/data`.
 
@@ -155,6 +159,7 @@ The engine itself needs the GPU. `proto/` has a standalone driver (`run.cpp`, bu
 - 0.1.1 (2026-12-15): the reviewer's non-blocking notes. The model sources are pinned and `models.lock.json` records every file's size and SHA-256; the vendored ggml's settings stay out of the CMake cache, so a second extension keeps its own; the diagnostics variables are compiled out of the module; a ggml assert no longer forks `gdb` into the server; and the `--speculative` error names `--mtp-draft`.
 - 0.1.2 (2026-12-20): `--prefill-ubatch` defaults to 2048, because the old default of 8192 failed at load. `api_version` gets an upper bound (`>= 0.3.92, < 0.3.123`), because the extension includes an experimental Gufo header, and the README says that agent use needs Gufo 0.44.0.
 - 0.1.3 (2026-12-25): `api_version` allows Gufo 0.45.0 (`>= 0.3.92, < 0.3.139`), with no code change. On 0.45.0, greedy output is the same as on 0.44.0, and prefill and decode speed are within 2.4 % of it (means of 4 runs in the same session).
+- 0.1.4 (2026-12-27): the full-attention causal mask is built in F16 only, with the same values, so the compute buffer needs 1 GiB less at a 131,072-token context. On Gufo 0.45.0 at that context (with `--mmproj`, `--mtp-gguf` and `--prefill-ubatch 2048`), the compute buffer went from 1.83 to 0.83 GiB and peak GPU memory from 100,116 to 99,092 MiB, and greedy output and its top-20 log-probabilities were the same as 0.1.3's on prompts of 28, 20,837 and 121,760 tokens (2 fresh loads of each version, alternating).
 
 ## Licenses
 
