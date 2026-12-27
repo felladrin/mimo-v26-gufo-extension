@@ -137,6 +137,7 @@ What it checks:
 - Chat template: 22 conversations (system prompts, multi-turn, reasoning history, thinking on and off, tools, images) render to the same text and tokens as llama.cpp's Jinja engine running the model's template.
 - Tool calls: calls rendered by the chat template scan back with Gufo's Qwen tool-call scanner into the same names and values, and the tool grammar spells them the same way.
 - Images: the image grid for 52,640 image sizes, each under the normal and the low-detail cap, plus 3 extreme sizes (105,283 plans), the image budget against the context, and the vision encoder against llama.cpp's `mtmd` on 6 synthetic images, with and without flash attention, on llama.cpp's ggml and on the vendored one (identical rows).
+- Causal mask: the full-attention mask, built in F16 only, has the exact bits of the rule (0 where the key is visible to the query, -inf elsewhere) and the old F32 construction's values on 15 flash-attention calls of 2 to 2,048 queries over 256 to 131,072 keys, and its compute buffer stays under 4 bytes per mask element. CI runs it too.
 
 `tests/make_config_expected.py`, `tests/make_tokenizer_refs.sh` and `tests/make_template_refs.sh` regenerate the references in `tests/data`.
 

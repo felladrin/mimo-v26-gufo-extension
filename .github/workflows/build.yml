@@ -60,7 +60,7 @@ jobs:
         run: |
           podman run -i --name gufo-checks -v "$PWD":/src:ro \
             "ghcr.io/gufo-org/toolboxes/gufo-runtime:${GUFO_RUNTIME}" sh -c \
-            '/src/tests/run_options_check.sh && /src/tests/run_vision_plan_check.sh'
+            '/src/tests/run_options_check.sh && /src/tests/run_vision_plan_check.sh && /src/tests/run_causal_mask_check.sh'
           podman rm gufo-checks >/dev/null
 
       - name: The module carries its own ggml
