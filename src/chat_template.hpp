@@ -19,7 +19,8 @@ struct PromptPiece {
 // ported by hand; tests/run_template_check.sh compares it with the Jinja.
 // Thinking is on unless the request turns it off (`reasoning.enabled` false),
 // which ends the prompt with `<think></think>`; with thinking on, the prompt
-// ends at `<|im_start|>assistant\n` and the model opens `<think>` itself.
+// ends with `<|im_start|>assistant\n<think>`, one framing token past the Jinja,
+// which leaves the opener to the model (see RenderChat).
 // Each image is kImageMarker in its message's text, at its offset.
 std::vector<PromptPiece> RenderChat(const ext::ChatRequest& request,
                                     bool add_generation_prompt = true);
@@ -33,7 +34,8 @@ bool ThinkingOff(const ext::ChatRequest& request);
 //   <tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>
 // Reasoning uses Gufo's default <think>/</think> tags. InitialOutput is the
 // runner's InitialOutputState: the prompt closed reasoning when thinking is
-// off; otherwise the model opens <think> itself.
+// off and opened it otherwise (kThought: the host drops an opener the model
+// repeats, and text before </think> is reasoning).
 const sampling::JsonConstraint::ToolSyntax& ToolGrammar();
 ext::InitialOutputState InitialOutput(const ext::ChatRequest& request);
 
