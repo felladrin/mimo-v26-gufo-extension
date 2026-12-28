@@ -231,7 +231,7 @@ const sampling::JsonConstraint::ToolSyntax& ToolGrammar() {
 
 ext::InitialOutputState InitialOutput(const ext::ChatRequest& request) {
   return ThinkingOff(request) ? ext::InitialOutputState::kTextAfterThought
-                              : ext::InitialOutputState::kAuto;
+                              : ext::InitialOutputState::kThought;
 }
 
 std::vector<PromptPiece> RenderChat(const ext::ChatRequest& request,
@@ -264,10 +264,18 @@ std::vector<PromptPiece> RenderChat(const ext::ChatRequest& request,
   if (add_generation_prompt) {
     out.Frame(kImStart);
     out.Frame("assistant\n");
-    if (ThinkingOff(request)) {
-      out.Frame(kThinkOpen);
+    // The reference template leaves <think> to the model. With 0.1.4's flash
+    // attention, which lost most keys at long context, MiMo sometimes skipped
+    // it deep into long agent sessions (from about 84K tokens) and still ended
+    // its thought with </think>: the thought reached the client as content,
+    // and the turn rendered back as <think></think> plus that text, so the
+    // next request could not continue from the live cache. With the attention
+    // fixed it opened <think> itself at 84K and 121K tokens, so this is a
+    // guard: opening it here keeps any thought in reasoning and makes the
+    // rendered turn match the generated tokens.
+    out.Frame(kThinkOpen);
+    if (ThinkingOff(request))
       out.Frame(kThinkClose);
-    }
   }
   return out.Take();
 }

@@ -568,6 +568,10 @@ public:
        << "chat_template=mimo-v26-v1\n"
        << "state_abi=" << kStateAbi << '\n'
        << "payload_layout=mimo-v26-full-kv-f16-swa-ring256-f16-v1\n"
+       // Up to 0.1.4, flash attention added up V in F16 on RDNA3, so at long context the K and V of every layer
+       // after the first full-attention one were wrong. A new identity keeps a disk cache written then from being
+       // restored (Gufo keys disk entries by this identity, not by the extension's version).
+       << "attention=vkq-f32\n"
        << "context_tokens=" << context_ << '\n'
        << "prefill_ubatch=" << engine::GetInfo().ubatch << '\n';
     const auto canonical = id.str();
