@@ -1015,6 +1015,9 @@ static void router(G& g, int l, ggml_tensor* cur, ggml_tensor** ids_out, ggml_te
   w = ggml_div(c, w, ggml_clamp(c, ggml_sum_rows(c, w), 6.103515625e-5f, INFINITY));
   *ids_out = ids;
   *w_out = ggml_reshape_3d(c, w, 1, h.n_expert_used, tc);
+  // expanded here, as llama.cpp does, so the router's nodes stay adjacent in the graph and HIP runs them as one
+  // fused top-k kernel; expanded later through the expert matmuls, the ids come first and the pattern breaks
+  g.expand(*w_out);
 }
 
 // Routed experts from `exps` (slots or staging) for tc tokens; returns the weighted sum [n_embd, tc].
