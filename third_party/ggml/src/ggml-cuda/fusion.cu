@@ -20,6 +20,7 @@
 #include "ssm-scan.cuh"
 #include "topk-moe.cuh"
 #include "unary.cuh"
+#include "mimo.cuh"
 
 #include <algorithm>
 #include <atomic>
@@ -2686,6 +2687,13 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
                 continue;
             }
 
+            if (op == GGML_OP_MUL_MAT_ID && ggml_cuda_mimo_moe_glu(*cuda_ctx, gate, up, glu)) {
+                ggml_cuda_fusion_count(cuda_ctx->device, "MUL_MAT_ID+GLU_MIMO_MOE");
+                fused_mul_mat_vec = true;
+                fused_node_count  = 3;
+                break;
+            }
+
             const ggml_tensor * src0 = up->src[0];
             const ggml_tensor * src1 = up->src[1];
             const ggml_tensor * ids  = op == GGML_OP_MUL_MAT_ID ? up->src[2] : nullptr;
@@ -2795,6 +2803,15 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
             mm_node->type == GGML_TYPE_BF16 && bias_node->type == GGML_TYPE_BF16;
         if ((bias_tensor->type != GGML_TYPE_F32 && !bias_bf16) || bias_tensor == mm_node) {
             continue;
+        }
+
+        // prefill: hipBLASLt's product widened straight into the sum (mimo.cu)
+        if (op == GGML_OP_MUL_MAT && !ggml_get_src_scale(mm_node, 0) && bias_node->type == GGML_TYPE_F32 &&
+            ggml_cuda_mimo_blaslt(*cuda_ctx, src0, src1, bias_node, bias_tensor)) {
+            ggml_cuda_fusion_count(cuda_ctx->device, "MUL_MAT+ADD_MIMO_BLT");
+            fused_mul_mat_vec = true;
+            fused_node_count  = 2;
+            break;
         }
 
         ggml_cuda_mm_fusion_args_host fusion_data{};

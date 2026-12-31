@@ -897,9 +897,11 @@ static ggml_tensor* attention(G& g, int l, const Step& s, ggml_tensor* x, ggml_t
     g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.kc, (int64_t)Dk * Hk, L.kc->ne[2]), ggml_reshape_2d(c, k, (int64_t)Dk * Hk, T), at));
     g.expand(ggml_set_rows(c, ggml_reshape_2d(c, L.vc, (int64_t)Dv * Hk, L.vc->ne[2]),
                            ggml_view_2d(c, qkv, (int64_t)Dv * Hk, T, qkv->nb[1], (size_t)(H + Hk) * Dk * es), at));
-    o = nullptr;
-    if (T == 1 && (prof_skip() & 32)) o = ggml_scale(c, ggml_cont(c, ggml_view_2d(c, qkv, (int64_t)Dv * H, 1, qkv->nb[1], 0)), 0.0f);
-    for (int a = 0; a < T && !o; a += kFullQ) {
+    // MIMO_PROF_SKIP bit 32 replaces decode's attention with zeros. The loop runs on its own flag: o is set after the
+    // first chunk, so a test of o would stop a pass of more than kFullQ tokens there.
+    const bool skip_fa = T == 1 && (prof_skip() & 32);
+    o = skip_fa ? ggml_scale(c, ggml_cont(c, ggml_view_2d(c, qkv, (int64_t)Dv * H, 1, qkv->nb[1], 0)), 0.0f) : nullptr;
+    for (int a = 0; a < T && !skip_fa; a += kFullQ) {
       const int n = std::min(kFullQ, T - a);
       const int nkv = pad_to(s.p0 + a + n, 256);
       ggml_tensor* qc = ggml_permute(c, ggml_view_3d(c, q, Dk, H, n, q->nb[1], q->nb[2], (size_t)a * q->nb[2]), 0, 2, 1, 3);
