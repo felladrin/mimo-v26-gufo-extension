@@ -1,12 +1,14 @@
 // The vendored ggml's prefill kernels for MiMo (third_party/ggml/src/ggml-cuda/mimo.cu) on the HIP backend against
 // ggml's CPU backend, on smaller versions of the model's shapes:
-// - the routed experts (MUL_MAT_ID, 32 experts, 8 used) in every expert type of the BPW2.5 file: gate + up + swiglu,
-//   which HIP fuses into one kernel, and the down projection alone; at 48 tokens (12 routed per expert, below the
-//   kernel's 16, so ggml's own kernels), 64 (16, 64-token tiles), 160 and 600 (40 and 150, 128-token tiles);
-// - the dense Q6_K matmul over 600 tokens (hipBLASLt), alone and with the residual add HIP fuses into it;
-// - the F32 router matmul at 33 and 600 tokens.
-// Each output must be within an NMSE of 5e-4 of the CPU's, test-backend-ops' limit for MUL_MAT, and the fused cases
-// must have run fused (ggml's fusion counters).
+// - the routed experts (MUL_MAT_ID, 32 experts, 8 used) in each expert type the kernel reads (IQ2_XXS, IQ3_XXS, IQ2_XS,
+//   IQ1_M, Q2_K): gate + up + swiglu, which HIP fuses into one kernel, and the down projection alone; at 48 tokens (12
+//   routed per expert, below the kernel's 16, so ggml's own kernels), 64 (16, 64-token tiles), 160 and 600 (40 and 150,
+//   128-token tiles), and 64 tokens all routed to experts 0-7 (full 64-token tiles);
+// - the dense Q6_K matmul over 256 tokens (ggml's) and 600 (hipBLASLt), and over 600 with the residual add that HIP
+//   fuses into it;
+// - the F32 router matmul at 16 tokens (ggml's), 33 and 600.
+// Each output must be within an NMSE of 5e-4 of the CPU's (test-backend-ops' limit for MUL_MAT), and each case must run
+// on the kernel it is meant for: ggml's fusion counters, which mimo.cu also feeds, say whether the port ran.
 // Usage: prefill_kernels_gpu_check   (built by run_prefill_kernels_gpu_check.sh)
 #include <cstdint>
 #include <cstdio>
@@ -40,7 +42,7 @@ std::vector<uint8_t> quantize(ggml_type type, const std::vector<float>& f, int64
 }
 
 // The bytes of one input: values in [-1, 1), quantized to the tensor's type; for I32 (expert ids [n_used, n_tokens]),
-// n_experts distinct experts per token.
+// n_used distinct experts per token out of the first n_experts.
 std::vector<uint8_t> make_input(const ggml_tensor* t, Rng& r, int n_experts) {
   const int64_t n = ggml_nelements(t);
   if (t->type == GGML_TYPE_I32) {
@@ -139,44 +141,45 @@ int main() {
   ggml_backend_cpu_set_n_threads(cpu, 16);
   fused(nullptr);  // counting from here on (it turns HIP graph replay off)
   int checks = 0, failures = 0;
-  auto check = [&](const std::string& what, const Build& b, const char* fusion, int n_experts = 0) {
+  // label: the counter of the kernel the case is meant for; port: whether that kernel must run (or must not)
+  auto check = [&](const std::string& what, const Build& b, const char* label, bool port, int n_experts = 0) {
     std::vector<std::vector<uint8_t>> data;
     const std::vector<float> ref = run(cpu, b, data, n_experts);
     fused(nullptr);
     const std::vector<float> got = run(gpu, b, data, n_experts);
-    const uint64_t nf = fusion ? fused(fusion) : 1;
+    const bool ran = fused(label) > 0;
     const double e = nmse(ref, got);
-    const bool ok = e <= kMaxNmse && nf > 0;
+    const bool ok = e <= kMaxNmse && ran == port;
     ++checks;
     failures += !ok;
-    std::printf("%s: %-44s NMSE %.2e%s\n", ok ? "ok" : "FAIL", what.c_str(), e, nf ? "" : " (not fused)");
+    std::printf("%s: %-48s NMSE %.2e, %s%s\n", ok ? "ok" : "FAIL", what.c_str(), e, ran ? "port" : "ggml",
+                ran == port ? "" : (port ? " (the port did not run)" : " (the port ran)"));
   };
   constexpr int64_t E = 32, U = 8, F = 256, D = 512;  // experts, used, expert rows, input width
-  for (ggml_type t : {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ2_XS, GGML_TYPE_IQ1_M, GGML_TYPE_Q2_K}) {
-    for (int64_t T : {48, 64, 160, 600}) {
-      check(std::string("gate+up+swiglu ") + ggml_type_name(t) + ", " + std::to_string(T) + " tokens",
-            [&](ggml_context* c, const auto& in) {
-              ggml_tensor* wg = in(ggml_new_tensor_3d(c, t, D, F, E));
-              ggml_tensor* wu = in(ggml_new_tensor_3d(c, t, D, F, E));
-              ggml_tensor* x = in(ggml_new_tensor_3d(c, GGML_TYPE_F32, D, 1, T));
-              ggml_tensor* ids = in(ggml_new_tensor_2d(c, GGML_TYPE_I32, U, T));
-              ggml_tensor* up = ggml_mul_mat_id(c, wu, x, ids);  // up first, as engine.cpp builds it
-              ggml_tensor* gate = ggml_mul_mat_id(c, wg, x, ids);
-              return ggml_swiglu_split(c, gate, up);
-            },
-            T * U >= 16 * E ? "MUL_MAT_ID+GLU_MIMO_MOE" : nullptr, E);
-    }
-  }
-  for (ggml_type t : {GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ2_XS, GGML_TYPE_Q2_K}) {
-    for (int64_t T : {64, 600}) {
-      check(std::string("down ") + ggml_type_name(t) + ", " + std::to_string(T) + " tokens",
-            [&](ggml_context* c, const auto& in) {
-              ggml_tensor* w = in(ggml_new_tensor_3d(c, t, F, D, E));
-              ggml_tensor* x = in(ggml_new_tensor_3d(c, GGML_TYPE_F32, F, U, T));
-              ggml_tensor* ids = in(ggml_new_tensor_2d(c, GGML_TYPE_I32, U, T));
-              return ggml_mul_mat_id(c, w, x, ids);
-            },
-            nullptr, E);
+  // n_exp experts in the routing: 8 puts every token on experts 0-7, so each holds 64 tokens at 64 tokens while the
+  // average stays 16 (full tiles of 64)
+  auto moe_case = [&](ggml_type t, int64_t T, int n_exp, bool glu) {
+    const std::string what = std::string(glu ? "gate+up+swiglu " : "down ") + ggml_type_name(t) + ", " +
+                             std::to_string(T) + " tokens" + (n_exp < E ? " on 8 experts" : "");
+    check(what, [&](ggml_context* c, const auto& in) {
+      if (!glu) {
+        ggml_tensor* w = in(ggml_new_tensor_3d(c, t, F, D, E));
+        ggml_tensor* x = in(ggml_new_tensor_3d(c, GGML_TYPE_F32, F, U, T));
+        return ggml_mul_mat_id(c, w, x, in(ggml_new_tensor_2d(c, GGML_TYPE_I32, U, T)));
+      }
+      ggml_tensor* wg = in(ggml_new_tensor_3d(c, t, D, F, E));
+      ggml_tensor* wu = in(ggml_new_tensor_3d(c, t, D, F, E));
+      ggml_tensor* x = in(ggml_new_tensor_3d(c, GGML_TYPE_F32, D, 1, T));
+      ggml_tensor* ids = in(ggml_new_tensor_2d(c, GGML_TYPE_I32, U, T));
+      ggml_tensor* up = ggml_mul_mat_id(c, wu, x, ids);  // up first, as engine.cpp builds it
+      ggml_tensor* gate = ggml_mul_mat_id(c, wg, x, ids);
+      return ggml_swiglu_split(c, gate, up);
+    }, glu ? "MUL_MAT_ID+GLU_MIMO_MOE" : "MUL_MAT_ID_MIMO_MOE", T * U >= 16 * E, n_exp);
+  };
+  for (ggml_type t : {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ2_XS, GGML_TYPE_IQ1_M, GGML_TYPE_Q2_K}) {
+    for (bool glu : {true, false}) {
+      for (int64_t T : {48, 64, 160, 600}) moe_case(t, T, E, glu);
+      moe_case(t, 64, 8, glu);
     }
   }
   // A K -> M matmul of a weight of type t over T tokens.
@@ -184,24 +187,26 @@ int main() {
     ggml_tensor* w = in(ggml_new_tensor_2d(c, t, K, M));
     return ggml_mul_mat(c, w, in(ggml_new_tensor_2d(c, GGML_TYPE_F32, K, T)));
   };
-  check("dense q6_K, 600 tokens", [&](ggml_context* c, const auto& in) {
-    return matmul(c, in, GGML_TYPE_Q6_K, 1024, 512, 600);
-  }, nullptr);
+  for (int64_t T : {256, 600}) {
+    check("dense q6_K, " + std::to_string(T) + " tokens", [&](ggml_context* c, const auto& in) {
+      return matmul(c, in, GGML_TYPE_Q6_K, 1024, 512, T);
+    }, "MUL_MAT_MIMO_BLT", T >= 512);
+  }
   check("dense q6_K + residual, 600 tokens", [&](ggml_context* c, const auto& in) {
     ggml_tensor* y = matmul(c, in, GGML_TYPE_Q6_K, 1024, 512, 600);
     return ggml_add(c, y, in(ggml_new_tensor_2d(c, GGML_TYPE_F32, 512, 600)));
-  }, "MUL_MAT+ADD_MIMO_BLT");
-  for (int64_t T : {33, 600}) {
+  }, "MUL_MAT+ADD_MIMO_BLT", true);
+  for (int64_t T : {16, 33, 600}) {
     check("router f32, " + std::to_string(T) + " tokens", [&](ggml_context* c, const auto& in) {
       return matmul(c, in, GGML_TYPE_F32, 1024, 256, T);
-    }, nullptr);
+    }, "MUL_MAT_MIMO_SGEMM", T >= 32);
   }
   ggml_backend_free(gpu);
   ggml_backend_free(cpu);
   if (failures) {
-    std::printf("FAIL: %d of %d checks over NMSE %.0e or not fused\n", failures, checks, kMaxNmse);
+    std::printf("FAIL: %d of %d checks over NMSE %.0e or on the wrong kernel\n", failures, checks, kMaxNmse);
     return 1;
   }
-  std::printf("PASS: %d checks within NMSE %.0e of the CPU backend\n", checks, kMaxNmse);
+  std::printf("PASS: %d checks within NMSE %.0e of the CPU backend, each on the kernel it names\n", checks, kMaxNmse);
   return 0;
 }

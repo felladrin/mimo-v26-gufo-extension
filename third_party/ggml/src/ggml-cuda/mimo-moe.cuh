@@ -152,8 +152,8 @@ __global__ void __launch_bounds__(64 * WM) __attribute__((amdgpu_waves_per_eu(mo
     // 16-bit words per item: iq2_xxs d + qs 4; iq3_xxs d + qs 4 + 2; iq2_xs d + qs 4 + the scales pair; iq1_m qs 2 + qh 1 +
     // scales 4 + the sub-block's scales word; q2_K reads 32-bit words into rq instead
     constexpr int NU = TYPE == 0 ? 5 : TYPE == 1 ? 7 : TYPE == 2 ? 6 : TYPE == 3 ? 8 : 1;
-    // weight item: row tid / 2, 32-value sub-block 2*q + tid % 2 of the step's quarter q of the block (blocks are
-    // 66 or 98 bytes, so only 2-byte aligned)
+    // weight item: row tid / 2, 32-value sub-block 2*q + tid % 2 of the step's quarter q of the block (blocks of 66, 98
+    // and 74 bytes are only 2-byte aligned; iq1_m's 56 and q2_K's 84 are 4-byte aligned)
     const int lr = tid >> 1;  // the item's row of the tile
     const uint16_t * wrow = GLU ? (const uint16_t *) ((lr < BM / 2 ? w : w2) + (int64_t) e * we + (int64_t) (m0 + lr % (BM / 2)) * wr) :
                                   (const uint16_t *) (w + (int64_t) e * we + (int64_t) (m0 + lr) * wr);
@@ -212,7 +212,7 @@ __global__ void __launch_bounds__(64 * WM) __attribute__((amdgpu_waves_per_eu(mo
     };
     auto sstore = [&]() {
         union { uint16_t u; _Float16 h; } dh;
-        dh.u = raw[0];
+        dh.u = TYPE <= 2 ? raw[0] : 0;  // iq2_xxs, iq3_xxs and iq2_xs blocks open with their F16 scale
         const float dd = (float) dh.h;
         uint4 * dst = (uint4 *) (ws + (tid >> 1) * kMoeLS + 32 * (tid & 1));
         if constexpr (TYPE == 0) {
@@ -227,10 +227,10 @@ __global__ void __launch_bounds__(64 * WM) __attribute__((amdgpu_waves_per_eu(mo
                                      moe_mul2(g.w ^ m.w, d2));
             }
         } else if constexpr (TYPE == 2) {
-            const int sc = (tid & 1) ? raw[5] >> 8 : raw[5] & 0xff;
+            const int scs = (tid & 1) ? raw[5] >> 8 : raw[5] & 0xff;  // the sub-block's two 4-bit scales
 #pragma unroll
             for (int il = 0; il < 4; ++il) {
-                const _Float16 ds = (_Float16) (dd * (0.5f + ((sc >> 4 * (il >> 1)) & 0xf)) * 0.25f);
+                const _Float16 ds = (_Float16) (dd * (0.5f + ((scs >> 4 * (il >> 1)) & 0xf)) * 0.25f);
                 const h2 d2 = { ds, ds };
                 const uint4 g = tab->g2s[raw[1 + il] & 511], m = tab->sgn[raw[1 + il] >> 9];
                 dst[il] = make_uint4(moe_mul2(g.x ^ m.x, d2), moe_mul2(g.y ^ m.y, d2), moe_mul2(g.z ^ m.z, d2),
@@ -247,11 +247,11 @@ __global__ void __launch_bounds__(64 * WM) __attribute__((amdgpu_waves_per_eu(mo
                 const int qh = (raw[2] >> 8 * (il >> 1)) & 0xff;
                 const float delta = qh & (0x08 << 4 * (il & 1)) ? -1.0f - IQ1M_DELTA : -1.0f + IQ1M_DELTA;
                 const uint32_t g = iq1s_grid_gpu[((qs4 >> 8 * il) & 0xff) | (((qh >> 4 * (il & 1)) & 7) << 8)];
-                const uint32_t lo = g & 0x0f0f0f0f, hi = (g >> 4) & 0x0f0f0f0f;
-                dst[il] = make_uint4(moe_pack2(d * ((float) (lo & 0xff) + delta), d * ((float) ((lo >> 8) & 0xff) + delta)),
-                                     moe_pack2(d * ((float) ((lo >> 16) & 0xff) + delta), d * ((float) (lo >> 24) + delta)),
-                                     moe_pack2(d * ((float) (hi & 0xff) + delta), d * ((float) ((hi >> 8) & 0xff) + delta)),
-                                     moe_pack2(d * ((float) ((hi >> 16) & 0xff) + delta), d * ((float) (hi >> 24) + delta)));
+                const uint32_t glo = g & 0x0f0f0f0f, ghi = (g >> 4) & 0x0f0f0f0f;
+                dst[il] = make_uint4(moe_pack2(d * ((float) (glo & 0xff) + delta), d * ((float) ((glo >> 8) & 0xff) + delta)),
+                                     moe_pack2(d * ((float) ((glo >> 16) & 0xff) + delta), d * ((float) (glo >> 24) + delta)),
+                                     moe_pack2(d * ((float) (ghi & 0xff) + delta), d * ((float) ((ghi >> 8) & 0xff) + delta)),
+                                     moe_pack2(d * ((float) ((ghi >> 16) & 0xff) + delta), d * ((float) (ghi >> 24) + delta)));
             }
         } else if constexpr (TYPE == 4) {
             union { uint32_t u; h2 h; } dm;
@@ -261,8 +261,8 @@ __global__ void __launch_bounds__(64 * WM) __attribute__((amdgpu_waves_per_eu(mo
             const int sh = 2 * qsh;
 #pragma unroll
             for (int il = 0; il < 4; ++il) {
-                const int sc = (scw >> 8 * (il >> 1)) & 0xff;  // values 0-15 of the sub-block, then 16-31
-                const float d = dall * (sc & 0xF), m = dmin * (sc >> 4);
+                const int scm = (scw >> 8 * (il >> 1)) & 0xff;  // values 0-15 of the sub-block, then 16-31
+                const float d = dall * (scm & 0xF), m = dmin * (scm >> 4);
                 const uint32_t w0 = rq[2 * il], w1 = rq[2 * il + 1];
                 dst[il] = make_uint4(moe_pack2(d * ((w0 >> sh) & 3) - m, d * ((w0 >> (8 + sh)) & 3) - m),
                                      moe_pack2(d * ((w0 >> (16 + sh)) & 3) - m, d * ((w0 >> (24 + sh)) & 3) - m),

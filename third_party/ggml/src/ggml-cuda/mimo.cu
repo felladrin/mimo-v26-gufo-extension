@@ -3,6 +3,7 @@
 // the routed experts through mimo::moe_hgemm (mimo-moe.cuh), and the dense quantized matmuls through F16 and hipBLASLt.
 #include "common-context.cuh"
 #include "convert.cuh"
+#include "fusion.cuh"
 #include "unary.cuh"
 #include "mimo-moe.cuh"
 #include "mimo.cuh"
@@ -33,10 +34,9 @@ static constexpr float   kBltScale     = 64.0f;
         }                                                                              \
     } while (0)
 
-// y = s*x, with add y = add + s*x, with add2 too y = add2 + (add + s*x): the rounding of a widen followed by one or two
-// ADDs (add and add2 may be y itself)
+// y = s*x, with add y = add + s*x: the rounding of a widen followed by an ADD (add may be y itself)
 static __global__ void mimo_widen_f16(const half2 * __restrict__ x, float4 * y, const int64_t n4, const float s,
-                                      const float4 * add, const float4 * add2) {
+                                      const float4 * add) {
     const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n4) {
         const float2 a = __half22float2(x[2*i]);
@@ -44,10 +44,6 @@ static __global__ void mimo_widen_f16(const half2 * __restrict__ x, float4 * y, 
         float4 v = make_float4(s*a.x, s*a.y, s*b.x, s*b.y);
         if (add) {
             const float4 r = add[i];
-            v = make_float4(r.x + v.x, r.y + v.y, r.z + v.z, r.w + v.w);
-        }
-        if (add2) {
-            const float4 r = add2[i];
             v = make_float4(r.x + v.x, r.y + v.y, r.z + v.z, r.w + v.w);
         }
         y[i] = v;
@@ -99,10 +95,12 @@ static const mimo_blt_plan * mimo_blt_get_plan(const int device, const int64_t M
     MIMO_BLT_CHECK(hipblasLtMatmulPreferenceSetAttribute(pref, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &max_workspace, sizeof max_workspace));
     hipblasLtMatmulHeuristicResult_t res;
     int n = 0;
-    MIMO_BLT_CHECK(hipblasLtMatmulAlgoGetHeuristic(s.handle, s.desc, p->a, p->b, p->c, p->c, pref, 1, &res, &n));
+    // an error status is "no algorithm" too: the caller then runs ggml's kernels
+    const hipblasStatus_t st = hipblasLtMatmulAlgoGetHeuristic(s.handle, s.desc, p->a, p->b, p->c, p->c, pref, 1, &res, &n);
     MIMO_BLT_CHECK(hipblasLtMatmulPreferenceDestroy(pref));
-    if (n < 1) {
-        GGML_LOG_WARN("%s: hipBLASLt has no algorithm for M %lld N %lld K %lld, using MMQ\n", __func__, (long long) M, (long long) N, (long long) K);
+    if (st != HIPBLAS_STATUS_SUCCESS || n < 1) {
+        GGML_LOG_WARN("%s: hipBLASLt has no algorithm for M %lld N %lld K %lld (status %d), using MMQ\n", __func__, (long long) M,
+                      (long long) N, (long long) K, (int) st);
         MIMO_BLT_CHECK(hipblasLtMatrixLayoutDestroy(p->a));
         MIMO_BLT_CHECK(hipblasLtMatrixLayoutDestroy(p->b));
         MIMO_BLT_CHECK(hipblasLtMatrixLayoutDestroy(p->c));
@@ -117,15 +115,10 @@ static const mimo_blt_plan * mimo_blt_get_plan(const int device, const int64_t M
 }
 
 bool ggml_cuda_mimo_blaslt(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst,
-                           const ggml_tensor * add, const ggml_tensor * add2) {
+                           const ggml_tensor * add) {
     const int64_t K = src0->ne[0], M = src0->ne[1], N = src1->ne[1];
-    for (const ggml_tensor * a : { add, add2 }) {
-        if (a && (a->type != GGML_TYPE_F32 || !ggml_are_same_shape(a, dst) || !ggml_is_contiguous(a) ||
-                  ((uintptr_t) a->data) % 16 != 0)) {
-            return false;
-        }
-    }
-    if (add2 && !add) {
+    if (add && (add->type != GGML_TYPE_F32 || !ggml_are_same_shape(add, dst) || !ggml_is_contiguous(add) ||
+                ((uintptr_t) add->data) % 16 != 0)) {
         return false;
     }
     if (!mimo_wmma_device() || !ggml_is_quantized(src0->type) || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 ||
@@ -159,9 +152,11 @@ bool ggml_cuda_mimo_blaslt(ggml_backend_cuda_context & ctx, const ggml_tensor * 
                                    &p->algo, ws, p->workspace, stream));
     const int64_t n4 = M*N/4;
     mimo_widen_f16<<<(n4 + 255) / 256, 256, 0, stream>>>((const half2 *) y.get(), (float4 *) dst->data, n4, kBltScale,
-                                                         add ? (const float4 *) add->data : nullptr,
-                                                         add2 ? (const float4 *) add2->data : nullptr);
+                                                         add ? (const float4 *) add->data : nullptr);
     CUDA_CHECK(cudaGetLastError());
+    if (!add) {
+        ggml_cuda_fusion_count(ctx.device, "MUL_MAT_MIMO_BLT");  // the fused MUL_MAT + ADD counts in fusion.cu
+    }
     return true;
 }
 
@@ -312,6 +307,7 @@ bool ggml_cuda_mimo_sgemm(ggml_backend_cuda_context & ctx, const ggml_tensor * s
         (const float *) src0->data, src0->nb[1] / 4, (const float *) src1->data, src1->nb[1] / 4,
         (float *) dst->data, dst->nb[1] / 4, (int) M, (int) N, (int) K);
     CUDA_CHECK(cudaGetLastError());
+    ggml_cuda_fusion_count(ctx.device, "MUL_MAT_MIMO_SGEMM");
     return true;
 }
 
@@ -378,6 +374,9 @@ static bool mimo_moe_run(ggml_backend_cuda_context & ctx, const ggml_tensor * sr
     if (ntiles > 65535) {
         return false;
     }
+    // src1 to F16 first: the helper zeroes dst rows of unused slots, and dst may take memory that src1 frees
+    ggml_cuda_pool_alloc<half> x16(ctx.pool(), ggml_nelements(src1));
+    ggml_get_to_fp16_cuda(GGML_TYPE_F32)(src1->data, x16.get(), ggml_nelements(src1), stream);
     ggml_cuda_pool_alloc<int32_t> ids_src1(ctx.pool(), n_ent);
     ggml_cuda_pool_alloc<int32_t> ids_dst(ctx.pool(), n_ent);
     ggml_cuda_pool_alloc<ggml_cuda_mm_id_tile_spec> tiles(ctx.pool(), ntiles);
@@ -387,8 +386,6 @@ static bool mimo_moe_run(ggml_backend_cuda_context & ctx, const ggml_tensor * sr
                                    (int) (src1->nb[2] / src1->nb[1]), /*write_inverse =*/ false, dst->data, (int) M, s1, s2, GGML_TYPE_F32,
                                     stream);
     CUDA_CHECK(cudaGetLastError());
-    ggml_cuda_pool_alloc<half> x16(ctx.pool(), ggml_nelements(src1));
-    ggml_get_to_fp16_cuda(GGML_TYPE_F32)(src1->data, x16.get(), ggml_nelements(src1), stream);
     const dim3 grid((unsigned) (M / bm), (unsigned) ntiles);
     const char * w = (const char *) src0->data;
     const char * w2 = up ? (const char *) up->data : nullptr;
@@ -420,7 +417,11 @@ static bool mimo_moe_run(ggml_backend_cuda_context & ctx, const ggml_tensor * sr
 
 bool ggml_cuda_mimo_moe(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids,
                         ggml_tensor * dst) {
-    return mimo_moe_run(ctx, src0, nullptr, src1, ids, dst);
+    if (!mimo_moe_run(ctx, src0, nullptr, src1, ids, dst)) {
+        return false;
+    }
+    ggml_cuda_fusion_count(ctx.device, "MUL_MAT_ID_MIMO_MOE");  // the fused gate + up counts in fusion.cu
+    return true;
 }
 
 bool ggml_cuda_mimo_moe_glu(ggml_backend_cuda_context & ctx, const ggml_tensor * gate, const ggml_tensor * up, ggml_tensor * glu) {
