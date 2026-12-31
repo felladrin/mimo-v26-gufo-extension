@@ -811,15 +811,16 @@ static void admit_init() {
 
 // MIMO_PROF_SKIP (profiling only; outputs are wrong): bit 1 skips the routed experts (router kept),
 // 2 the router too, 4 the whole attention block, 8 sliding-window flash attention only (projections kept),
-// 16 the LM head, 32 full-attention flash attention only. Only the standalone driver reads it (--profile sets it
-// per variant); in the extension an inherited variable must not corrupt what the server returns.
+// 16 the LM head, 32 full-attention flash attention only. It applies to single-token steps; MIMO_PROF_SKIP_PREFILL
+// applies bits 1, 2, 4 and 16 to longer steps. Only the standalone driver reads them (--profile and --pprofile set
+// them per variant); in the extension an inherited variable must not corrupt what the server returns.
 #ifdef MIMO_STANDALONE
-static int prof_skip() {
-  const char* e = getenv("MIMO_PROF_SKIP");
+static int prof_skip(bool prefill = false) {
+  const char* e = getenv(prefill ? "MIMO_PROF_SKIP_PREFILL" : "MIMO_PROF_SKIP");
   return e ? atoi(e) : 0;
 }
 #else
-static constexpr int prof_skip() { return 0; }
+static constexpr int prof_skip(bool = false) { return 0; }
 #endif
 
 // ---------------------------------------------------------------------------------------------
@@ -1014,6 +1015,9 @@ static void router(G& g, int l, ggml_tensor* cur, ggml_tensor** ids_out, ggml_te
   w = ggml_div(c, w, ggml_clamp(c, ggml_sum_rows(c, w), 6.103515625e-5f, INFINITY));
   *ids_out = ids;
   *w_out = ggml_reshape_3d(c, w, 1, h.n_expert_used, tc);
+  // expanded here, as llama.cpp does, so the router's nodes stay adjacent in the graph and HIP runs them as one
+  // fused top-k kernel; expanded later through the expert matmuls, the ids come first and the pattern breaks
+  g.expand(*w_out);
 }
 
 // Routed experts from `exps` (slots or staging) for tc tokens; returns the weighted sum [n_embd, tc].
@@ -1104,7 +1108,7 @@ static std::vector<float> forward_resident(const Step& s, const std::vector<int3
       ggml_backend_tensor_set(g_x, r.rows, (size_t)r.first * g_x->nb[1], (size_t)r.count * h.n_embd * sizeof(float));
     x = cols(c, g_x, T);
   }
-  const int skip = T == 1 ? prof_skip() : 0;
+  const int skip = T == 1 ? prof_skip() : prof_skip(true);
   ggml_tensor* pos = (skip & 4) ? nullptr : g.in(GGML_TYPE_I32, {T}, s.pos);
   std::vector<std::pair<int, ggml_tensor*>> logged;  // (layer, ids chunk) when routes are logged
   for (int l = 0; l < h.n_layer; ++l) {

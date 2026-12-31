@@ -1,8 +1,10 @@
 // Standalone driver for the engine (no Gufo): prefill a token file, then greedy decode.
 // Usage: mimo_run MODEL.gguf TOKENS_FILE [--ctx N] [--ubatch N] [--cache-gib X] [--steps N] [--threads N] [--admit N]
-//          [--mtp N (drafted decode steps)] [--no-mtp 1] [--mtp-gguf FILE] [--profile N]
+//          [--mtp N (drafted decode steps)] [--no-mtp 1] [--mtp-gguf FILE] [--profile N] [--pprofile N]
 // Prints "token ID: id=logprob ..." (top 5) per decode step for compare.py, timings on stderr.
 #include "../src/engine.hpp"
+#include "ggml-backend.h"
+#include "ggml-cuda.h"
 
 #include <algorithm>
 #include <chrono>
@@ -18,11 +20,42 @@
 namespace E = gufo::models::mimo_v26::engine;
 static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+// MIMO_FUSION_STATS: count the HIP backend's fused node groups (ggml's fusion-stats interface; it turns graph replay
+// off while it counts) and print them after the prefill and after the decode.
+static void* fusion_info() {
+  static void* fi = [] () -> void* {
+    if (!getenv("MIMO_FUSION_STATS")) return nullptr;
+    ggml_backend_reg_t reg = ggml_backend_cuda_reg();
+    auto get = (void* (*)(ggml_backend_dev_t))ggml_backend_reg_get_proc_address(reg, "ggml_backend_fusion_get");
+    auto init = (void (*)(void*))ggml_backend_reg_get_proc_address(reg, "ggml_backend_fusion_stats_init");
+    if (!get || !init) { fprintf(stderr, "no fusion stats in this ggml\n"); return nullptr; }
+    void* f = get(ggml_backend_reg_dev_get(reg, 0));
+    init(f);
+    return f;
+  }();
+  return fi;
+}
+static void fusion_dump(const char* what) {
+  void* f = fusion_info();
+  if (!f) return;
+  ggml_backend_reg_t reg = ggml_backend_cuda_reg();
+  auto get = (int (*)(void*, const char**, uint64_t*, int))ggml_backend_reg_get_proc_address(reg, "ggml_backend_fusion_stats_get");
+  auto reset = (void (*)(void*))ggml_backend_reg_get_proc_address(reg, "ggml_backend_fusion_stats_reset");
+  const int n = get(f, nullptr, nullptr, 0);
+  std::vector<const char*> labels(n);
+  std::vector<uint64_t> counts(n);
+  get(f, labels.data(), counts.data(), n);
+  fprintf(stderr, "fusions after %s:", what);
+  for (int i = 0; i < n; ++i) if (counts[i]) fprintf(stderr, " %s=%llu", labels[i], (unsigned long long)counts[i]);
+  fprintf(stderr, "\n");
+  reset(f);
+}
+
 int main(int argc, char** argv) {
   if (argc < 3) { fprintf(stderr, "usage: %s MODEL TOKENS [opts]\n", argv[0]); return 2; }
   E::Options o;
   o.model_path = argv[1];
-  int steps = 16, profile = 0, mtp_steps = 0;
+  int steps = 16, profile = 0, mtp_steps = 0, pprofile = 0;
   for (int i = 3; i + 1 < argc; i += 2) {
     std::string k = argv[i];
     if (k == "--ctx") o.context = atoi(argv[i + 1]);
@@ -32,6 +65,7 @@ int main(int argc, char** argv) {
     else if (k == "--threads") o.cpu_threads = atoi(argv[i + 1]);
     else if (k == "--admit") o.admit_per_layer = atoi(argv[i + 1]);
     else if (k == "--profile") profile = atoi(argv[i + 1]);
+    else if (k == "--pprofile") pprofile = atoi(argv[i + 1]);
     else if (k == "--mtp") mtp_steps = atoi(argv[i + 1]);
     else if (k == "--no-mtp") o.mtp = atoi(argv[i + 1]) == 0;
     else if (k == "--mtp-gguf") o.mtp_path = argv[i + 1];
@@ -43,6 +77,7 @@ int main(int argc, char** argv) {
   if (toks.empty()) { fprintf(stderr, "no tokens\n"); return 2; }
   try {
     E::Load(o);
+    (void)fusion_info();
     E::Session* s = E::CreateSession();
     const int ub = E::GetInfo().ubatch;
     double t0 = now();
@@ -66,6 +101,7 @@ int main(int argc, char** argv) {
     lg = prefill(s);
     const double tp = now() - t0;
     fprintf(stderr, "prefill %zu tokens in %.2f s = %.2f tok/s\n", toks.size(), tp, toks.size() / tp);
+    fusion_dump("the prefill");
     int p = (int)toks.size();
     double td = 0;
     std::vector<int32_t> plain;
@@ -89,6 +125,7 @@ int main(int argc, char** argv) {
       td += now() - t1;
     }
     if (steps > 1) fprintf(stderr, "decode %d tokens in %.2f s = %.2f tok/s\n", steps - 1, td, (steps - 1) / td);
+    fusion_dump("the decode");
     // --mtp N: a second session decodes N greedy tokens with one-token MTP drafts; they must equal the plain ones
     if (mtp_steps > 0 && E::HasMtp()) {
       E::Session* s2 = E::CreateSession();
@@ -128,6 +165,20 @@ int main(int argc, char** argv) {
               100.0 * accepted / std::max(1, drafts), same, std::min(out.size(), plain.size()));
       E::DestroySession(s2);
     }
+    // --pprofile N: N prefill passes of the first ubatch tokens (at position 0) per MIMO_PROF_SKIP_PREFILL variant
+    // (1: experts off, 2: MoE off, 4: attention off, 16: head off; outputs wrong by design), after one warmup pass
+    for (const int v : {0, 1, 2, 4, 16, 0}) {
+      if (!pprofile) break;
+      setenv("MIMO_PROF_SKIP_PREFILL", std::to_string(v).c_str(), 1);
+      const int n = std::min<int>(ub, (int)toks.size());
+      const std::span<const int32_t> first(toks.data(), n);
+      (void)E::Forward(s, first, 0);
+      const double t1 = now();
+      for (int k = 0; k < pprofile; ++k) (void)E::Forward(s, first, 0);
+      const double ms = (now() - t1) * 1000.0 / pprofile;
+      fprintf(stderr, "pprofile skip=%d: %.1f ms per %d-token pass = %.1f tok/s\n", v, ms, n, n * 1000.0 / ms);
+    }
+    unsetenv("MIMO_PROF_SKIP_PREFILL");
     // --profile N: decode N tokens per MIMO_PROF_SKIP variant (outputs wrong by design), after 5 warmup tokens
     for (const int v : {0, 1, 2, 4, 8, 32, 16, 0}) {
       if (!profile) break;

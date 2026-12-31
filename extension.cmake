@@ -31,7 +31,7 @@ if(TARGET gufo_mimo_v26)
 endif()
 
 if(ENGINE_ENABLE_HIP)
-  # Vendored ggml (llama.cpp 1f48d0c2df, MIT, third_party/ggml/LICENSE): CPU and
+  # Vendored ggml (llama.cpp 627e27c65c, MIT, third_party/ggml/LICENSE): CPU and
   # HIP backends, static, position-independent and with hidden symbols, so the
   # module carries its own copy and its symbols cannot clash with another module's.
   # It keeps upstream's release flags (-O3), which the engine was measured with.

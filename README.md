@@ -124,7 +124,7 @@ What the extension does read is `GGML_NO_BACKTRACE=1`, which stops the vendored 
 
 ## Tests
 
-`tests/run_cpu_tests.sh` runs every check that needs no GPU, inside the `gufo-runtime` container. It needs the GGUF's first shard (the other shards next to it), the mmproj, a llama.cpp checkout at `1f48d0c2d` with a CPU-only build of it (default options), a Gufo git checkout (for the tool-call scanner), the images that `tests/make_vision_images.py` writes, and the vendored ggml built by `tests/build_ggml_cpu.sh` with `GGML_CMAKE_ARGS=-DGGML_LLAMAFILE=ON`:
+`tests/run_cpu_tests.sh` runs every check that needs no GPU, inside the `gufo-runtime` container. It needs the GGUF's first shard (the other shards next to it), the mmproj, a llama.cpp checkout at `627e27c65c` with a CPU-only build of it (default options), a Gufo git clone with its tags (the tool-call check reads the scanner at `v0.41.0`), the images that `tests/make_vision_images.py` writes, and the vendored ggml built by `tests/build_ggml_cpu.sh` with `GGML_CMAKE_ARGS=-DGGML_LLAMAFILE=ON`:
 
 ```sh
 python3 tests/make_vision_images.py /tmp/img
