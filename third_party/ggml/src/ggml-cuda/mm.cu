@@ -11,6 +11,7 @@
 #include "mmvq.cuh"
 #include "mm-small-k.cuh"
 #include "mm-small-m.cuh"
+#include "mimo.cuh"
 
 #include <cctype>
 #include <cstring>
@@ -586,6 +587,9 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
         ggml_cuda_mul_mat_q_few(ctx, src0, src1, nullptr, dst, scale_fold ? &fusion : nullptr);
         return scale_fold;
     }
+    if (!scale_fold && (ggml_cuda_mimo_blaslt(ctx, src0, src1, dst) || ggml_cuda_mimo_sgemm(ctx, src0, src1, dst))) {
+        return false;
+    }
     if (ggml_cuda_should_use_mmq(src0->type, cc, ne11, /*n_experts =*/ 0)) {
         ggml_cuda_mul_mat_q(ctx, src0, src1, nullptr, dst, scale_fold ? &fusion : nullptr);
         return scale_fold;
@@ -684,6 +688,10 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * 
             const bool fold = scale_fold && src0->type == GGML_TYPE_F8_E4M3;
             ggml_cuda_mul_mat_q_few(ctx, src0, src1, ids, dst, fold ? &fusion : nullptr);
             return fold;
+        }
+
+        if (!scale_fold && ggml_cuda_mimo_moe(ctx, src0, src1, ids, dst)) {
+            return false;
         }
 
         if (ggml_cuda_should_use_mmq(src0->type, cc, ne12, /*n_experts=*/ne02)) {
